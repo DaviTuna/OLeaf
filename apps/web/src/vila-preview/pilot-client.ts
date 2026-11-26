@@ -618,7 +618,7 @@ export class PilotClient {
     this.heartbeat = null;
     const error = new RoomError(
       "DISCONNECTED",
-      "A conexão com o servidor caiu. Tentando reconectar…",
+      this.config.direct ? (this.config.profileScope==='oleaf.direct.local' ? 'Não foi possível acessar os dados locais. Tentando novamente…' : 'A conexão com o participante caiu. Tentando reconectar…') : "A conexão com o servidor caiu. Tentando reconectar…",
     );
     this.pending.forEach((pending) => {
       clearTimeout(pending.timer);

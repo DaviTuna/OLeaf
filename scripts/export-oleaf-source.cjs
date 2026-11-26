@@ -24,6 +24,7 @@ function isPrivatePath(segments) {
     const name = segment.toLowerCase();
     if (privateDirectories.has(name)) return true;
     if (name === 'oleaf-connection.json') return true;
+    if (/^(?:peer-rooms-v\d+|legacy-salas[\w.-]*)\.json(?:[.-]|$)/.test(name)) return true;
     if (/^\.(?:env|envrc)(?:[.-].*)?$/.test(name)) return !/\.(?:example|sample)$/.test(name);
     if (/^vila-pilot(?:[.-]|$)/.test(name)) return !/^vila-pilot(?:\.(?:sample|example)\.json|\.json\.(?:sample|example))$/.test(name);
     return /^(?:direct-(?:identity|rooms)(?:-v\d+)?|oleaf-(?:mini|pilot-rooms)|dev-backend)\.json(?:[.-]|$)/.test(name)

@@ -17,18 +17,9 @@ function readPilotConfig(file) {
   const value=readConfigValue(file);
   return value===undefined?null:normalizePilotConfig(value);
 }
-function readConnectionProfile(file) {
-  const value=readConfigValue(file);
-  if(value===undefined)return null;
-  if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(key=>!['signalUrl','accessKey','profileScope'].includes(key)))throw new Error('Perfil de conexão contém campos não permitidos.');
-  const config=normalizePilotConfig(value);
-  if(new URL(config.signalUrl).protocol!=='wss:')throw new Error('O perfil distribuído precisa usar uma conexão segura WSS.');
-  if(config.profileScope && /^oleaf\.direct(?:\.|$)/.test(config.profileScope))throw new Error('O perfil de sinalização não pode usar o escopo reservado das salas diretas.');
-  return config;
-}
-function readStartupPilotConfig({appDirectory,portable,env=process.env,platform=process.platform}) {
-  if(env.OLEAF_TEST_HEADLESS==='1')return env.OLEAF_TEST_CONFIG?readPilotConfig(path.resolve(env.OLEAF_TEST_CONFIG)):null;
-  return portable?readConnectionProfile(path.resolve(appDirectory,platform==='darwin'?'../oleaf-connection.json':'../../oleaf-connection.json')):null;
+function readStartupPilotConfig({env = process.env} = {}) {
+  if (env.OLEAF_TEST_HEADLESS !== '1' || !env.OLEAF_TEST_CONFIG) return null;
+  return readPilotConfig(path.resolve(env.OLEAF_TEST_CONFIG));
 }
 function registerPilotConfig(ipcMain, getWindow, getPageUrl, config) {
   ipcMain.handle('vila:pilot:config', event => {
@@ -37,4 +28,4 @@ function registerPilotConfig(ipcMain, getWindow, getPageUrl, config) {
     return config;
   });
 }
-module.exports = { readPilotConfig, readConnectionProfile, readStartupPilotConfig, registerPilotConfig };
+module.exports = { readPilotConfig, readStartupPilotConfig, registerPilotConfig };

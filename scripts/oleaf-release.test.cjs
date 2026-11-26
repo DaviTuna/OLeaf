@@ -6,29 +6,16 @@ const {execFileSync}=require('node:child_process');
 const {pathToFileURL}=require('node:url');
 const root=path.resolve(__dirname,'..');
 const read=p=>JSON.parse(fs.readFileSync(path.join(root,p),'utf8'));
-test('signaling profile is provisioned only explicitly, validated and hashed without entering source exports',t=>{
- const {provisionConnectionProfile}=require('./package-oleaf.cjs');
+test('Windows release rejects legacy connection profiles in the installer payload',t=>{
  const {validateStaging}=require('./oleaf-release.cjs');
- const {isPrivatePath}=require('./export-oleaf-source.cjs');
- const temporary=temporaryDirectory(t),staging=readyStaging(t);
- assert.equal(provisionConnectionProfile(staging),false);
- const profile=write(temporary,'connection.json',JSON.stringify({signalUrl:'wss://example.com/signal',accessKey:'a'.repeat(48),profileScope:'preserved-scope'}));
- assert.equal(provisionConnectionProfile(staging,profile),true);
- assert.ok(validateStaging(staging,read('package.json').version).files['oleaf-connection.json']);
- assert.equal(isPrivatePath(['oleaf-connection.json']),true);
- write(staging,'Codigo-fonte/oleaf-connection.json',fs.readFileSync(profile));
- assert.throws(()=>validateStaging(staging,read('package.json').version),/privad/i);
- fs.rmSync(path.join(staging,'Codigo-fonte'),{recursive:true});
- fs.writeFileSync(profile,JSON.stringify({signalUrl:'wss://example.com/signal',accessKey:'a'.repeat(48),serverKey:'not-client-data'}));
- assert.throws(()=>provisionConnectionProfile(staging,profile),/campos/i);
-});
-test('a selected connection profile inside the project must be excluded from source export',t=>{
- const {provisionConnectionProfile}=require('./package-oleaf.cjs');
- const project=temporaryDirectory(t),staging=readyStaging(t),value=JSON.stringify({signalUrl:'wss://example.com/signal',accessKey:'a'.repeat(48)});
- const unsafe=write(project,'conexao-amigos.json',value);
- assert.throws(()=>provisionConnectionProfile(staging,unsafe,project),/fonte|privad/i);
- const safe=write(project,'.risk/conexao-amigos.json',value);
- assert.equal(provisionConnectionProfile(staging,safe,project),true);
+ const staging=readyStaging(t),version=read('package.json').version;
+ const profile=JSON.stringify({signalUrl:'wss://example.test/signal',accessKey:'a'.repeat(48)});
+ assert.ok(validateStaging(staging,version).files['OLeaf.exe']);
+ for (const relative of ['oleaf-connection.json','resources/app/oleaf-connection.json','Codigo-fonte/oleaf-connection.json']) {
+  const file=write(staging,relative,profile);
+  assert.throws(()=>validateStaging(staging,version),/privad.*oleaf-connection/i);
+  fs.unlinkSync(file);
+ }
 });
 test('Windows release routes to the actual OLeaf application without a legacy backend gate',()=>{
  const manifest=read('package.json'),desktop=read('apps/desktop/package.json');
@@ -135,7 +122,7 @@ test('source export excludes tracked and untracked secrets while retaining curre
  git('add', 'LICENSE', 'nested', 'config');
  const publicFiles = ['.env.example', '.env.sample', 'src/new [espaco] ação.ts'];
  const privateFiles = [
-  '.env.local', 'vila-pilot.json', 'nested/direct-identity-v1.json',
+  '.env.local', 'vila-pilot.json', 'config/oleaf-connection.json', 'nested/direct-identity-v1.json',
   'nested/direct-rooms-v2.json', 'config/oleaf-pilot-rooms.json', 'profiles/state.json',
   'nested/oleaf-mini.json', 'nested/.env.testing/state.txt', 'logs/run.txt', 'certs/x.PEM', 'certs/x.PFX', 'certs/x.KEY',
   'certs/x.P12', '.risk/report.txt', '.superpowers/notes.txt', 'node_modules/example/file.js',

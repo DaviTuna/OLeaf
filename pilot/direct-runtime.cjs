@@ -3,14 +3,17 @@ const http = require("node:http");
 const https = require("node:https");
 const tls = require("node:tls");
 const path = require("node:path");
+const fs = require('node:fs');
 const {isIP} = require("node:net");
 const {once} = require("node:events");
 const {createHash, randomBytes, timingSafeEqual} = require("node:crypto");
 const {WebSocket, WebSocketServer} = require("ws");
-const {createPilotServer} = require("./server.cjs");
+const {createPilotServer,roomInput} = require("./server.cjs");
 const {loadIdentity} = require("./direct-identity.cjs");
 const {encodeInvite, decodeInvite, getEndpoints, parseAddress} = require("./direct-invite.cjs");
 const succession = require("./succession.cjs");
+const authority = require('./room-authority.cjs');
+const {createPeerStore} = require('./peer-store.cjs');
 
 const maxPayload = 128 * 1024;
 const headers = {maxHeaderSize:8192, requestTimeout:6000, headersTimeout:6000, connectionsCheckingInterval:1500};
@@ -38,12 +41,63 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
     throw new Error("Configuração de conexão direta inválida.");
   }
   const identity = loadIdentity(profilePath);
+  const oldRooms=path.join(profilePath,'direct-rooms-v1.json');
+  if(fs.existsSync(oldRooms))try{fs.copyFileSync(oldRooms,path.join(profilePath,'legacy-salas-direct.pre-050.json'),fs.constants.COPYFILE_EXCL);}catch(error){if(error.code!=='EEXIST')throw error;}
+  const store=createPeerStore(profilePath);
   const pilot = createPilotServer({directMode:true, accessKey:identity.accessKey, port:0,
-    storagePath:path.join(profilePath, "direct-rooms-v1.json")});
+    storagePath:path.join(profilePath, "direct-rooms-v1.json"),
+    onCheckpoint(state,proof,assets,avatars,isLocal){if(isLocal)store.remember(state,proof,[],{assets,avatars});},
+    signOwner:(value,create)=>store.signOwner(value,create),
+    onDeleted:record=>acceptDeletion(record,true)});
+  for(const entry of store.entries())pilot.restoreRoomState(entry.state);
+  for(const tomb of store.deletions())pilot.forgetRoom(tomb.record.roomId);
   const local = await pilot.start();
   const sockets = new Set(), servers = new Set(), routes = new Map();
   const standbys = new Map(), replicas = new Map();
   let tlsListener, bridgeListener, closing, stopped = false, pendingConnections = 0;
+  let syncing=false;
+  let syncCursor=0;
+  const contactCursors=new Map();
+  const resumes=new Map();
+  const seenRequests=new Map();
+  function acceptDeletion(record,origin=false){
+    if(!store.remove(record))return;
+    if(origin)return;
+    pilot.forgetRoom(record.roomId);standbys.delete(record.roomId);
+    const active=replicas.get(record.roomId);replicas.delete(record.roomId);
+    if(active)void active.pilot.close();
+  }
+  function startReplica(entry){
+    const id=entry.state.roomId;
+    if(store.deletion(id))throw Error('Esta sala foi excluída por quem a criou.');
+    if(replicas.has(id))return replicas.get(id).pilot;
+    const hosted=createPilotServer({accessKey:randomBytes(32).toString('base64url'),directMode:true,
+      replica:{state:entry.state,peerId:entry.selfId,assets:entry.assets,avatarAssets:entry.avatars,durable:true},
+      onCheckpoint(state,_proof,assets,avatars){store.remember(state,entry.proof,[],{assets,avatars});},onDeleted:record=>acceptDeletion(record,true)});
+    const invitation=encodeInvite({v:1,fingerprint:identity.fingerprint,endpoints:getEndpoints({host:host??'::',port:store.port,advertisedHosts}),...entry.state.grant},{allowExpired:true});
+    replicas.set(id,{state:entry.state,self:entry.state.members.find(m=>m.tokenHash===succession.hash(entry.proof)),invitation,pilot:hosted});return hosted;
+  }
+  async function ownContact(entry){
+    const bound=await ensureTLSListener();
+    return encodeInvite({v:1,fingerprint:identity.fingerprint,endpoints:getEndpoints({...bound,advertisedHosts}),...entry.state.grant},{allowExpired:true});
+  }
+  async function peerState(req,res){
+    if(req.method!=='POST'||req.url!=='/room-state'){res.writeHead(404,{Connection:'close'}).end();return;}
+    let bytes=0,chunks=[];
+    req.on('data',chunk=>{bytes+=chunk.length;if(bytes>12*1024)req.destroy();else chunks.push(chunk);});
+    req.on('end',()=>{void(async()=>{
+      try{
+        const request=JSON.parse(Buffer.concat(chunks)),{roomId,memberHash,deleted,nonce,at}=request;
+        const entry=store.get(roomId),tomb=store.deletion(roomId),claim=entry?.state.members.find(m=>m.tokenHash===memberHash)??tomb?.claims.find(m=>m.tokenHash===memberHash);
+        if(!claim?.publicKey||request.target!==identity.fingerprint||typeof nonce!=='string'||nonce.length!==32||!Number.isSafeInteger(at)||Math.abs(Date.now()-at)>30_000||seenRequests.has(nonce)||!authority.valid(request,claim.publicKey))throw Error();
+        if(seenRequests.size>256)seenRequests.delete(seenRequests.keys().next().value);seenRequests.set(nonce,at);
+        if(deleted){if(deleted.roomId!==roomId)throw Error();acceptDeletion(deleted);}
+        const current=store.get(roomId),gone=store.deletion(roomId);
+        const payload=gone?{deleted:gone.record}:{invitation:await ownContact(current),term:current.state.term,state:current.state,assets:current.assets,avatars:current.avatars,serving:replicas.has(roomId)||pilot.isServing(roomId)};
+        const text=JSON.stringify(payload);res.writeHead(200,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(text),Connection:'close'}).end(text);
+      }catch{res.writeHead(403,{Connection:'close'}).end();}
+    })();});
+  }
   function track(socket) {
     sockets.add(socket);
     socket.on("error", () => {});
@@ -60,22 +114,29 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
     running();
     tlsListener ??= (async () => {
       const server = manage(https.createServer({...headers, key:identity.key, cert:identity.cert, minVersion:"TLSv1.2", handshakeTimeout:4000},
-        (_req, res) => res.writeHead(404, {Connection:"close"}).end()));
+        peerState));
       server.on("upgrade", (req, socket, head) => {
         const fields = req.headers;
-        const server = replicas.get(fields["x-oleaf-room"])?.pilot ?? pilot;
+        const roomId=fields['x-oleaf-room'];
+        const cached=store.get(roomId),proof=fields['x-oleaf-membership'];
+        const authorized=cached&&succession.token(proof)&&cached.state.members.some(m=>m.tokenHash===succession.hash(proof));
+        const server = replicas.get(roomId)?.pilot ?? (pilot.hasRoom(roomId)?pilot:authorized?startReplica(cached):pilot);
         server.upgradeGuest(req, socket, head, {
           roomId:fields["x-oleaf-room"], code:fields["x-oleaf-code"],
-          token:fields["x-oleaf-grant"], expiresAt:Number(fields["x-oleaf-expiry"]),
+          token:fields["x-oleaf-grant"], expiresAt:Number(fields["x-oleaf-expiry"]),membershipProof:fields['x-oleaf-membership'],
         });
       });
       let listenHost = host ?? "::";
       let bound;
-      try { bound = await listen(server, listenHost, port); }
+      try { bound = await listen(server, listenHost, port || store.port || 0); }
       catch (error) {
+        if(error.code==='EADDRINUSE'&&!port){bound=await listen(server,listenHost,0);}
+        else {
         if (host || !["EAFNOSUPPORT", "EADDRNOTAVAIL"].includes(error.code)) throw error;
-        running(); listenHost = "0.0.0.0"; bound = await listen(server, listenHost, port);
+        running(); listenHost = "0.0.0.0"; bound = await listen(server, listenHost, port||store.port||0);
+        }
       }
+      store.setPort(bound);
       return {host: listenHost, port: bound};
     })().catch(error => { tlsListener = undefined; throw error; });
     return tlsListener;
@@ -112,7 +173,7 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
     } catch (error) { socket.destroy(); throw error; }
     finally { clearTimeout(timer); }
   }
-  async function openRemote(invite, signal) {
+  async function openRemote(invite, signal, membershipProof) {
     if (invite.fingerprint === identity.fingerprint && tlsListener) {
       const bound = await tlsListener;
       const host = bound.host === "::" ? "::1" : bound.host === "0.0.0.0" ? "127.0.0.1" : bound.host;
@@ -123,7 +184,7 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
       running();
       signal?.throwIfAborted();
       const remaining = end - performance.now();
-      if (remaining <= 0 || invite.expiresAt <= Date.now()) break;
+      if (remaining <= 0 || (!membershipProof&&invite.expiresAt <= Date.now())) break;
       const endpoint = invite.endpoints[i];
       const timeout = Math.max(1, Math.min(4000, Math.floor(remaining / (invite.endpoints.length - i))));
       const attemptEnd = performance.now() + timeout;
@@ -135,7 +196,7 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
         if (handshakeTimeout < 1) throw unavailable();
         const address = isIP(endpoint.host) === 6 ? "[" + endpoint.host + "]" : endpoint.host;
         remote = new WebSocket("wss://" + address + ":" + endpoint.port + "/signal", {
-          createConnection: () => secure, headers:guestHeaders(invite), handshakeTimeout,
+          createConnection: () => secure, headers:{...guestHeaders(invite),...(membershipProof?{'x-oleaf-membership':membershipProof}:{})}, handshakeTimeout,
           maxPayload, perMessageDeflate:false,
         });
         remote.on("error", () => {});
@@ -205,12 +266,12 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
       try {
         const first = JSON.parse(raw);
         route = routes.get(first?.data?.key);
-        if (first?.op !== "hello" || !route || route.revoked || route.invite.expiresAt <= Date.now()) {
+        if (first?.op !== "hello" || !route || route.revoked || (!route.proof&&route.invite.expiresAt <= Date.now())) {
           client.close(1008, "Convite inválido"); return;
         }
         route.clients.add(client);
         const signal = AbortSignal.any([lifetime.signal, route.lifetime.signal]);
-        const remote = await openRemote(route.invite, signal);
+        const remote = await openRemote(route.invite, signal,route.proof);
         if (client.readyState !== WebSocket.OPEN || signal.aborted) { remote.terminate(); return; }
         upstream = remote;
         let peerId, proofHash;
@@ -228,6 +289,10 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
               peerId = msg.result.identity?.id;
             }
             if (peerId && msg.event === "succession") proofHash = observeCheckpoint(route,peerId,msg.data,msg.proof) ?? proofHash;
+            if(peerId&&msg.event==='succession'&&msg.data?.members?.some(m=>m.identity.id===peerId&&m.tokenHash===succession.hash(msg.proof))){
+              store.remember(msg.data,msg.proof,[encodeInvite(route.invite,{allowExpired:true})]);
+            }
+            if(msg.event==='roomDeleted')acceptDeletion(msg.data);
           } catch { /* The renderer handles invalid protocol frames. */ }
           send(client,frame);
         });
@@ -278,12 +343,99 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
   }
   function pruneExpired() {
     for (const [id, entry] of standbys) if (entry.state.grant.expiresAt <= Date.now()) standbys.delete(id);
-    for (const [id, entry] of replicas) if (!entry.pilot.validGrant(entry.state.grant)) {
+    for (const [id, entry] of replicas) if (!store.get(id)&&!entry.pilot.validGrant(entry.state.grant)) {
       replicas.delete(id);
       void entry.pilot.close().catch(() => {});
     }
   }
+  async function queryPeer(text,entry,tomb,deadline=Date.now()+4500){
+    const invite=decodeInvite(text,{allowExpired:true});if(invite.fingerprint===identity.fingerprint)return;
+    if(invite.roomId!==(entry?.state.roomId??tomb?.record.roomId))return;
+    for(const endpoint of invite.endpoints){
+      if(stopped||Date.now()>=deadline)return;
+      let socket;try{
+        socket=await pin(endpoint,invite.fingerprint,Math.min(650,Math.max(1,deadline-Date.now())));
+        const proof=entry?.proof??tomb.proof;
+        const body=JSON.stringify(authority.seal({roomId:invite.roomId,target:invite.fingerprint,memberHash:succession.hash(proof),nonce:randomBytes(16).toString('hex'),at:Date.now(),...(tomb?{deleted:tomb.record}:{})},authority.memberKey(proof)));
+        const response=await new Promise((resolve,reject)=>{
+          let raw=Buffer.alloc(0);const timer=setTimeout(()=>{socket.destroy();reject(unavailable());},1200);
+          const finish=()=>{clearTimeout(timer);socket.destroy();};
+          socket.on('error',error=>{finish();reject(error);});
+          socket.on('close',()=>{finish();reject(unavailable());});
+          socket.on('data',chunk=>{raw=Buffer.concat([raw,chunk]);if(raw.length>2*1024*1024){finish();reject(unavailable());return;}
+            const index=raw.indexOf('\r\n\r\n');if(index<0)return;
+            const head=raw.subarray(0,index).toString();if(!/^HTTP\/1\.[01] 200 /m.test(head)){finish();reject(unavailable());return;}
+            const length=Number(/content-length:\s*(\d+)/i.exec(head)?.[1]);
+            if(Number.isInteger(length)&&raw.length>=index+4+length){try{const value=JSON.parse(raw.subarray(index+4,index+4+length));finish();resolve(value);}catch(error){finish();reject(error);}}
+          });
+          const host=isIP(endpoint.host)===6?'['+endpoint.host+']':endpoint.host;
+          socket.write('POST /room-state HTTP/1.1\r\nHost: '+host+':'+endpoint.port+'\r\nContent-Type: application/json\r\nContent-Length: '+Buffer.byteLength(body)+'\r\nConnection: close\r\n\r\n'+body);
+        });
+        if(response.deleted){if(response.deleted.roomId!==invite.roomId)throw Error('Resposta de outra sala.');acceptDeletion(response.deleted);return {deleted:true};}
+        const contact=decodeInvite(response.invitation,{allowExpired:true});
+        if(contact.roomId!==invite.roomId||contact.fingerprint!==invite.fingerprint)throw Error('Contato inválido.');
+        if(entry&&response.state){if(response.state.roomId!==invite.roomId)throw Error('Resposta de outra sala.');const images=pilot.replicaAssets(response.state,response.assets,response.avatars,entry);store.remember(response.state,entry.proof,[response.invitation],images);pilot.adoptRoomState(response.state,images);replicas.get(invite.roomId)?.pilot.adoptRoomState(response.state,images);}
+        response.invitation=encodeInvite({...contact,endpoints:[endpoint,...contact.endpoints.filter(e=>e.host!==endpoint.host||e.port!==endpoint.port)].slice(0,8)},{allowExpired:true});
+        store.updateContacts(invite.roomId,[response.invitation]);return response;
+      }catch{socket?.destroy();}
+    }
+  }
+  async function savedRoute(roomId){
+    const entry=store.get(roomId);if(!entry)throw Error('Esta sala não está salva ou foi excluída.');
+    const available=[];
+    const deadline=Date.now()+5500,seen=new Set(),contacts=entry.contacts.slice().reverse().filter(text=>{const key=decodeInvite(text,{allowExpired:true}).fingerprint;if(seen.has(key))return false;seen.add(key);return true;}).slice(0,8);
+    for(let i=0;i<contacts.length&&Date.now()<deadline;i+=2){const peers=await Promise.all(contacts.slice(i,i+2).map(text=>queryPeer(text,entry,undefined,deadline)));if(store.deletion(roomId))throw Error('Esta sala foi excluída por quem a criou.');available.push(...peers.filter(peer=>peer?.invitation));}
+    const current=store.get(roomId),self=await ownContact(current);available.push({invitation:self,term:current.state.term,serving:replicas.has(roomId)||pilot.isServing(roomId)});
+    available.sort((a,b)=>Number(b.serving)-Number(a.serving)||(b.term-a.term)||decodeInvite(a.invitation,{allowExpired:true}).fingerprint.localeCompare(decodeInvite(b.invitation,{allowExpired:true}).fingerprint));
+    const chosen=available[0];if(chosen.invitation===self&&!pilot.hasRoom(roomId))startReplica(current);
+    return connect(chosen.invitation,current.proof);
+  }
+  async function connect(text,proof){
+    const invite=decodeInvite(text,{allowExpired:!!proof});
+    if(store.deletion(invite.roomId))throw Error('Esta sala foi excluída por quem a criou.');
+    const probe=await openRemote(invite,undefined,proof);probe.close();const bridgePort=await ensureBridge();running();
+    const accessKey=randomBytes(32).toString('base64url');if(routes.size>=64)throw Error('Limite de conexões atingido.');
+    routes.set(accessKey,{invite,proof,clients:new Set(),checkpoints:new Map(),lifetime:new AbortController()});
+    return {config:{signalUrl:'ws://127.0.0.1:'+bridgePort+'/signal',accessKey,direct:true,profileScope:['oleaf.direct',invite.fingerprint,invite.roomId,succession.hash(invite.token)].join('.')},roomId:invite.roomId,code:invite.code,invitation:text,...(proof?{resumeProof:proof}:{})};
+  }
+  const syncTimer=setInterval(()=>{if(syncing||stopped)return;syncing=true;void(async()=>{
+    try{const all=[...store.deletions().map(tomb=>({id:tomb.record.roomId,tomb,entry:undefined,contacts:tomb.contacts})),...store.entries().map(entry=>({id:entry.state.roomId,entry,tomb:undefined,contacts:entry.contacts}))];
+      const offset=syncCursor%Math.max(1,all.length),jobs=[...all.slice(offset),...all.slice(0,offset)];
+      const deadline=Date.now()+5500;
+      for(let i=0;i<jobs.length&&Date.now()<deadline&&!stopped;i+=2)await Promise.all(jobs.slice(i,i+2).map(job=>{
+        const cursor=contactCursors.get(job.id)??0;contactCursors.set(job.id,cursor+1);const text=job.contacts[cursor%job.contacts.length];return text?queryPeer(text,job.entry,job.tomb,deadline):undefined;
+      }));syncCursor+=2;
+    }
+    finally{syncing=false;}
+  })();},30_000);syncTimer.unref();
+  if(store.entries().length||store.deletions().length)await ensureTLSListener();
   return {
+    migrateLegacy(proofs){
+      if(store.migrationDone)return null;
+      if(!Array.isArray(proofs)||proofs.length>32||!proofs.every(succession.token))throw Error('Credenciais de migração inválidas.');
+      for(const name of ['legacy-salas-0.4.5.json','oleaf-pilot-rooms.json']){
+        const file=path.join(profilePath,name);if(!fs.existsSync(file))continue;
+        if(fs.statSync(file).size>4*1024*1024)throw Error('Arquivo legado grande demais.');
+        const saved=JSON.parse(fs.readFileSync(file,'utf8'));
+        if(Array.isArray(saved.rooms))saved.rooms=saved.rooms.filter(room=>!store.deletion(room.id));
+        const result=pilot.importOwnedLegacy(saved,proofs);if(result){store.markMigrated();return result;}
+      }
+      return null;
+    },
+    authorizeRoomMutation({roomId,op,input}={}){
+      const entry=store.get(roomId);if(!entry||entry.selfId!==entry.state.room.ownerId)throw Error('Somente quem criou a sala pode fazer isso.');
+      const previous=entry.state.room;
+      if(op==='remove')return store.signOwner({action:'delete',roomId,ownerId:previous.ownerId,createdAt:previous.createdAt,deletedAt:Date.now()});
+      if(op!=='update')throw Error('Alteração inválida.');
+      const fields=roomInput({...input,capacity:input?.capacity??previous.capacity});
+      if(fields.visual){const visual={...fields.visual};for(const key of ['image','banner']){
+        if(visual[key]===null){delete visual[key];delete visual[key+'Id'];}
+        else if(visual[key]){visual[key+'Id']=succession.hash(visual[key]);delete visual[key];}
+      }fields.visual=visual;}
+      return store.signOwner({action:'room',room:{...previous,...fields,updatedAt:Math.max(Date.now(),previous.updatedAt+1)}});
+    },
+    listSavedRooms(){return store.entries().map(entry=>({...entry.state.room,code:entry.contacts.at(-1)??entry.state.room.code,selfId:entry.selfId,members:[],offline:true,visual:{...entry.state.room.visual,...Object.fromEntries(['image','banner'].flatMap(key=>entry.assets[entry.state.room.visual?.[key+'Id']]?[[key,entry.assets[entry.state.room.visual[key+'Id']]]]:[]))}}));},
+    resumeSavedRoom(roomId){if(!resumes.has(roomId)){const task=savedRoute(roomId).finally(()=>resumes.delete(roomId));resumes.set(roomId,task);}return resumes.get(roomId);},
     config: {signalUrl:local.url.replace("http:", "ws:") + "/signal", accessKey:identity.accessKey, direct:true, profileScope:"oleaf.direct.local"},
     async makeInvite({roomId, code, token, expiresAt, address} = {}) {
       running();
@@ -319,6 +471,7 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
       const invitation = encodeInvite({v:1,fingerprint:identity.fingerprint,endpoints:getEndpoints({...bound,advertisedHosts}),...state.grant});
       const latest = source.checkpoints.get(self.tokenHash);
       succession.check(latest?.stateId === state.stateId);
+      store.remember(state,proof,[invitation,encodeInvite(source.invite,{allowExpired:true})],images);
       standbys.set(state.roomId,{state,self,invitation,source,elected:latest.designated === invitation,...images});
       return {roomId:state.roomId,peerId:self.identity.id,invitation,stateId:state.stateId};
     },
@@ -338,7 +491,8 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
       succession.check(entry.elected);
       succession.check(replicas.size < 32 || active);
       const replica = createPilotServer({accessKey:randomBytes(32).toString("base64url"),directMode:true,
-        replica:{state:entry.state,peerId:result.peerId,assets:entry.assets,avatarAssets:entry.avatars}});
+        replica:{state:entry.state,peerId:result.peerId,assets:entry.assets,avatarAssets:entry.avatars},
+        onCheckpoint(state,_proof,assets,avatars){const saved=store.get(roomId);if(saved)store.remember(state,saved.proof,[],{assets,avatars});},onDeleted:record=>acceptDeletion(record,true)});
       replicas.set(roomId,{state:entry.state,self:entry.self,invitation:entry.invitation,pilot:replica});
       standbys.delete(roomId);
       if (active) await active.pilot.close();
@@ -347,7 +501,8 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
     async connectInvite(text) {
       running();
       const invite = decodeInvite(text);
-      for (const [key, route] of routes) if (route.invite.expiresAt <= Date.now()) disconnectInvite(key);
+      if(store.deletion(invite.roomId))throw Error('Esta sala foi excluída por quem a criou.');
+      for (const [key, route] of routes) if (!route.proof&&!route.clients.size&&route.invite.expiresAt <= Date.now()) disconnectInvite(key);
       if (pendingConnections >= 8) throw new Error("Há muitas conexões em andamento.");
       pendingConnections++;
       try {
@@ -373,6 +528,7 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
     disconnectInvite,
     close() {
       stopped = true;
+      clearInterval(syncTimer);
       closing ??= (async () => {
         for (const socket of sockets) socket.destroy();
         await Promise.allSettled([tlsListener, bridgeListener]);

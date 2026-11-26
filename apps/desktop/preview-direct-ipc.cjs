@@ -6,6 +6,10 @@ function registerDirectIPC(ipcMain,getWindow,getPageUrl,runtime){
       throw new Error('Origem não autorizada.');
   }
   ipcMain.handle('oleaf:direct:invite',async(event,grant)=>{owner(event);return runtime.makeInvite(grant);});
+  ipcMain.handle('oleaf:direct:saved',async event=>{owner(event);return runtime.listSavedRooms();});
+  ipcMain.handle('oleaf:direct:migrate',async(event,proofs)=>{owner(event);return runtime.migrateLegacy(proofs);});
+  ipcMain.handle('oleaf:direct:authorize',async(event,payload)=>{owner(event);if(!payload||JSON.stringify(payload).length>128*1024)throw Error('Alteração inválida.');return runtime.authorizeRoomMutation(payload);});
+  ipcMain.handle('oleaf:direct:resume',async(event,id)=>{owner(event);if(typeof id!=='string'||id.length>64)throw Error('Sala inválida.');return runtime.resumeSavedRoom(id);});
   ipcMain.handle('oleaf:direct:connect',async(event,text)=>{owner(event);
     if(typeof text!=='string'||text.length>8192)throw new Error('Convite inválido.');
     return runtime.connectInvite(text);

@@ -283,7 +283,7 @@ export function RoomsView({
                   <span>
                     {joinedRoomIds.includes(room.id)
                       ? "Você está nessa sala"
-                      : "Sala disponível"}
+                      : room.offline ? "Salva neste computador" : "Sala disponível"}
                   </span>
                 </span>
               </button>

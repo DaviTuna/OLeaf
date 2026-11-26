@@ -4,7 +4,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const {isPrivatePath, pathSegments} = require('./export-oleaf-source.cjs');
-const {readConnectionProfile} = require('../apps/desktop/preview-config.cjs');
 
 const requiredApplicationFiles = [
   'preview.cjs', 'preview-platform.cjs', 'preview-preload.cjs', 'preview-capture.cjs', 'preview-audio.cjs', 'preview-mac-audio.cjs',
@@ -57,12 +56,8 @@ function stagingFiles(directory) {
     const absolute = path.join(directory, relative);
     for (const entry of fs.readdirSync(absolute, {withFileTypes: true})) {
       const name = relative ? relative + '/' + entry.name : entry.name;
-      if (name !== 'oleaf-connection.json' && isPrivatePath(pathSegments(name))) throw new Error('Arquivo privado no pacote OLeaf: ' + name);
+      if (isPrivatePath(pathSegments(name))) throw new Error('Arquivo privado no pacote OLeaf: ' + name);
       if (entry.isSymbolicLink()) throw new Error('Link encontrado no pacote OLeaf: ' + name);
-      if (name === 'oleaf-connection.json') {
-        if (!entry.isFile()) throw new Error('O perfil de conexão deve ser um arquivo regular.');
-        readConnectionProfile(path.join(absolute,entry.name));
-      }
       if (entry.isDirectory()) walk(name);
       else if (entry.isFile()) files.set(name, path.join(absolute, entry.name));
       else throw new Error('Arquivo irregular no pacote OLeaf: ' + name);

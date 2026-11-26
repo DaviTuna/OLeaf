@@ -258,7 +258,7 @@ test("releasing a route during a repeated connect never reinstalls its bridge ke
   await assert.rejects(hello(config), /closed/);
   assert.notEqual((await b.connectInvite(text)).config.accessKey, config.accessKey);
 });
-test("host profile restart keeps local authority, stored rooms, and namespace; old grants are retired", async t => {
+test("host profile restart keeps local authority, stored rooms, namespace and unexpired invitations", async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "oleaf-persist-test-"));
   t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
   const a = await runtime(t, dir), owner = await hello(a.config);
@@ -270,9 +270,9 @@ test("host profile restart keeps local authority, stored rooms, and namespace; o
   const resumed = await hello(again.config, owner.welcome.resumeToken);
   assert.equal(resumed.welcome.identity.id, owner.welcome.identity.id);
   assert.equal(resumed.welcome.rooms[0].id, room.id);
-  await assert.rejects(again.makeInvite(grant));
+  assert.ok(await again.makeInvite(grant));
   const renewed = await resumed.request("invite", {roomId:room.id});
-  assert.notEqual(renewed.token, grant.token);
+  assert.equal(renewed.token, grant.token);
 });
 
 async function checkpoint(client, roomId, predicate = () => true) {
@@ -318,7 +318,7 @@ test("checkpoint authorizes only joined peers and transfers stable sessions, med
   await assert.rejects(b.prepareSuccession({state, proof:outsider.welcome.resumeToken}));
   const next = await b.prepareSuccession({state, proof});
   await assert.rejects(b.activateSuccession(params));
-  const reordered = {...state,members:state.members.map(({tokenHash,media,connectionId,identity}) => ({tokenHash,media,connectionId,identity}))};
+  const reordered = {...state,members:state.members.map(({tokenHash,media,connectionId,identity,publicKey}) => ({tokenHash,media,connectionId,identity,publicKey}))};
   assert.deepEqual(await b.prepareSuccession({state:reordered,proof}),next);
   assert.equal(next.peerId, bob.welcome.identity.id);
   assert.deepEqual((await localB.request("list")).map(r => r.id), [privateB.room.id]);
@@ -358,7 +358,8 @@ test("checkpoint authorizes only joined peers and transfers stable sessions, med
   const ownerRoute = (await a.connectInvite(next.invitation)).config;
   const oldOwner = await hello(ownerRoute, ownerProof, true);
   await oldOwner.request("join", {code:room.code});
-  assert.equal((await oldOwner.request("update", {id:room.id,input:input("Novo título")})).name, "Novo título");
+  const updated=input('Novo título');
+  assert.equal((await oldOwner.request("update", {id:room.id,input:updated,ownerAuthority:a.authorizeRoomMutation({roomId:room.id,op:'update',input:updated})})).name, "Novo título");
   await assert.rejects(oldOwner.request("create", input("Outro piloto")), e => e.code === "NOT_ALLOWED");
   const returnState = await checkpoint(oldOwner,room.id,s => s.room.name === "Novo título");
   const ownerStandby = await a.prepareSuccession({state:returnState,proof:ownerProof});

@@ -2,6 +2,7 @@ import {
   Check,
   Copy,
   DoorOpen,
+  FolderOpen,
   Link,
   Plus,
   Save,
@@ -21,6 +22,21 @@ import {
 import { RoomVisualEditor } from "./RoomVisualEditor";
 import { readRoomVisual, type RoomVisualData } from "./room-personalization";
 import {directInviteInfo} from './direct-client';
+import { invitationFileExtension, makeInvitationFile, readInvitationFile } from "./invitation-file";
+
+function downloadInvitation(invitation: string) {
+  const url = URL.createObjectURL(makeInvitationFile(invitation));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `OLeaf-convite${invitationFileExtension}`;
+  try {
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+}
 
 type PanelBase = { origin: DOMRect; opener: HTMLButtonElement };
 export type RoomPanel = PanelBase &
@@ -83,7 +99,11 @@ export function RoomDialogs({
     working = useRef(false),
     fieldId = useId();
   const modal = useRef<ModalHandle>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [readingFile, setReadingFile] = useState(false);
+  const [fileLoaded, setFileLoaded] = useState(false);
   const [invitation,setInvitation]=useState(''),[address,setAddress]=useState('');
+  const invitationInfo = direct && invitation ? directInviteInfo(invitation) : null;
   const makeInvitation=useRef(onInvitation);
   useEffect(()=>{
     if(panel.kind!=='invite'||!room||!direct||!makeInvitation.current)return;
@@ -118,11 +138,25 @@ export function RoomDialogs({
       if (mounted.current) setPending(false);
     }
   };
+  const openInvitationFile = (file: File) => run(async () => {
+    setReadingFile(true);
+    setFileLoaded(false);
+    setCode("");
+    try {
+      const invitation = await readInvitationFile(file);
+      if (mounted.current) {
+        setCode(invitation);
+        setFileLoaded(true);
+      }
+    } finally {
+      if (mounted.current) setReadingFile(false);
+    }
+  });
   const title =
     panel.kind === "create"
       ? "Criar uma sala"
       : panel.kind === "join"
-        ? "Entrar com código"
+        ? direct ? "Entrar com convite" : "Entrar com código"
         : panel.kind === "edit"
           ? "Editar sala"
           : panel.kind === "invite"
@@ -135,10 +169,10 @@ export function RoomDialogs({
       {error}
     </p>
   );
-  const joinHelp = direct ? 'Cole o convite completo OLEAF1 enviado pelo anfitrião. O app dele precisa estar aberto e a rede deve permitir conexão direta.' : remote
+  const joinHelp = direct ? "Abra o arquivo recebido ou cole o convite em texto. Para entrar, alguém da sala precisa estar online e acessível pela rede." : remote
     ? "Digite o código de 8 caracteres enviado por quem criou a sala."
     : "Digite o código de 8 caracteres. Por enquanto, ele encontra salas salvas neste dispositivo.";
-  const inviteHelp = direct ? 'Envie este convite completo ao seu amigo. Ele vale por até 24 horas a partir da emissão. A sala pode continuar com outro participante preparado quando o coordenador sair. Todos precisam usar a versão atual; cada amigo também pode criar suas próprias salas.' : remote
+  const inviteHelp = direct ? "Salve o arquivo de convite e envie-o a quem você quer convidar. Ele vale por até 24 horas. Depois de entrar, a sala fica salva no OLeaf." : remote
     ? "Compartilhe este código com quem você quer convidar. A outra pessoa precisa usar o aplicativo conectado ao mesmo servidor."
     : "Este é o código de convite da sua sala. A entrada em outro computador estará disponível quando o servidor estiver conectado.";
   const close = (
@@ -247,15 +281,42 @@ export function RoomDialogs({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            void run(() => onJoin(code), true);
+            if (!blocked) void run(() => onJoin(code), true);
           }}
         >
           <div className="v-modal-body v-room-form">
             <span className="v-about-symbol">
               <Link size={26} />
             </span>
+            {direct && (
+              <>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept={invitationFileExtension}
+                  hidden
+                  disabled={blocked}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = "";
+                    if (file && !blocked) void openInvitationFile(file);
+                  }}
+                />
+                <button
+                  className="btn ghost"
+                  type="button"
+                  onClick={() => fileInput.current?.click()}
+                  disabled={blocked}
+                  aria-busy={readingFile}
+                  data-autofocus
+                >
+                  <FolderOpen size={16} />
+                  {readingFile ? "Lendo convite…" : "Abrir arquivo de convite"}
+                </button>
+              </>
+            )}
             <label className="v-field-label" htmlFor={`${fieldId}-code`}>
-              {direct?'Convite direto':'Código da sala'}
+              {direct ? "Convite em texto" : "Código da sala"}
             </label>
             <input
               id={`${fieldId}-code`}
@@ -263,6 +324,7 @@ export function RoomDialogs({
               value={code}
               onChange={(event) => {
                 setCode(event.target.value);
+                setFileLoaded(false);
                 setError("");
               }}
               maxLength={direct?8192:20}
@@ -271,9 +333,11 @@ export function RoomDialogs({
               autoComplete="off"
               spellCheck={false}
               disabled={blocked}
-              data-autofocus
+              data-autofocus={direct ? undefined : true}
             />
-            <p className="v-helper">{joinHelp}</p>
+            <p className="v-helper" role={fileLoaded ? "status" : undefined}>
+              {fileLoaded ? "Convite carregado. Confirme para entrar na sala." : joinHelp}
+            </p>
             {fieldError}
           </div>
           <div className="v-modal-footer">
@@ -282,10 +346,10 @@ export function RoomDialogs({
               className="btn primary"
               type="submit"
               disabled={blocked || !code.trim()}
-              aria-busy={blocked}
+              aria-busy={blocked && !readingFile}
             >
               <DoorOpen size={16} />
-              {blocked ? "Entrando…" : "Entrar na sala"}
+              {blocked && !readingFile ? "Entrando…" : "Entrar na sala"}
             </button>
           </div>
         </form>
@@ -298,6 +362,17 @@ export function RoomDialogs({
             </span>
             <h3 className="v-invite-room-name">{room.name}</h3>
             <p className="v-helper">{inviteHelp}</p>
+            {direct && (
+              <button
+                className="btn primary"
+                type="button"
+                disabled={blocked || !invitation}
+                onClick={() => void run(async () => downloadInvitation(invitation))}
+              >
+                <Save size={16} />
+                Salvar convite
+              </button>
+            )}
             <label
               className="v-field-label v-invite-code-label"
               htmlFor={`${fieldId}-invite`}
@@ -314,7 +389,7 @@ export function RoomDialogs({
                 onFocus={(event) => event.currentTarget.select()}
               />
               <button
-                className="btn primary"
+                className={direct ? "btn ghost" : "btn primary"}
                 disabled={blocked||(direct&&!invitation)}
                 onClick={() =>
                   void run(async () => {
@@ -334,10 +409,10 @@ export function RoomDialogs({
               </button>
             </div>
             {direct&&<>
-              {directInviteInfo(invitation)&&<p className="v-helper">Válido até {new Date(directInviteInfo(invitation)!.expiresAt).toLocaleString('pt-BR')}.</p>}
+              {invitationInfo&&<p className="v-helper">Válido até {new Date(invitationInfo.expiresAt).toLocaleString('pt-BR')}.</p>}
               <p className="v-helper">Funciona em rede local ou com IP diretamente acessível. Na internet, CGNAT e bloqueios do roteador podem impedir a conexão. Nenhum servidor externo é usado.</p>
               {room.canManage&&<details className="v-helper"><summary>Usar outro endereço de conexão</summary>
-                <p>Endereços locais atuais: {directInviteInfo(invitation)?.endpoints.map(e=>`${e.host.includes(':')?'['+e.host+']':e.host}:${e.port}`).join(', ')||'Gere um convite para ver a porta.'}</p>
+                <p>Endereços locais atuais: {invitationInfo?.endpoints.map(e=>`${e.host.includes(':')?'['+e.host+']':e.host}:${e.port}`).join(', ')||'Gere um convite para ver a porta.'}</p>
                 <p>Se você já configura encaminhamento TCP, a porta pública informada deve apontar para a porta local acima. Ela pode mudar ao reabrir o app. A mídia WebRTC também precisa de acesso direto entre os participantes. Isso não altera o roteador nem libera o firewall.</p>
                 <label className="v-field-label" htmlFor={`${fieldId}-address`}>IP acessível e porta (opcional)</label>
                 <input id={`${fieldId}-address`} className="input" value={address} onChange={e=>setAddress(e.target.value)} maxLength={80} placeholder="192.168.1.10:50000 ou [IPv6]:50000"/>

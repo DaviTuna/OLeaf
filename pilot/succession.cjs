@@ -11,18 +11,18 @@ const sameGrant = (a, b) => !!a && !!b && ["roomId","code","expiresAt","token"].
 function check(value) {
   if (!value) throw new Error("O checkpoint da sala é inválido ou está desatualizado.");
 }
-function stateId({v,roomId,term,coordinatorId,ownerTokenHash,room,grant,members}) {
-  const core = {v,roomId,term,coordinatorId,ownerTokenHash,room,grant,members};
+function stateId({v,roomId,term,coordinatorId,ownerTokenHash,room,grant,members,authority}) {
+  const core = {v,roomId,term,coordinatorId,ownerTokenHash,room,grant,members,...(authority?{authority}:{})};
   // Renderer validation and IPC can reconstruct objects in a different key order.
   return hash(JSON.stringify(core, (_key, value) => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return value;
     return Object.fromEntries(Object.keys(value).sort().map(key => [key,value[key]]));
   }));
 }
-function validCandidate(invitation, grant) {
-  try { return sameGrant(decodeInvite(invitation), grant); } catch { return false; }
+function validCandidate(invitation, grant, durable=false) {
+  try { return sameGrant(decodeInvite(invitation,{allowExpired:durable}), grant); } catch { return false; }
 }
-function checkState(state, proof) {
+function checkState(state, proof, {durable=false}={}) {
   check(state?.v === 1 && uuid(state.roomId) && uuid(state.coordinatorId) && sha(state.ownerTokenHash)
     && Number.isSafeInteger(state.term) && state.term >= 1 && state.term < Number.MAX_SAFE_INTEGER
     && Number.isSafeInteger(state.revision) && state.revision >= 0 && token(proof));
@@ -30,7 +30,7 @@ function checkState(state, proof) {
   check(room?.id === state.roomId && uuid(room.ownerId) && room.members === undefined
     && grant?.roomId === state.roomId && grant.code === room.code && typeof room.code === "string"
     && /^[A-HJ-NP-Z2-9]{8}$/.test(room.code) && token(grant.token)
-    && Number.isSafeInteger(grant.expiresAt) && grant.expiresAt > Date.now()
+    && Number.isSafeInteger(grant.expiresAt) && (durable || grant.expiresAt > Date.now())
     && grant.expiresAt <= Date.now() + 86400000 + 300000
     && Array.isArray(members) && members.length > 0 && members.length <= 32
     && Array.isArray(candidates) && candidates.length <= members.length);
@@ -44,9 +44,9 @@ function checkState(state, proof) {
     ids.add(m.identity.id);
   }
   check(ids.has(state.coordinatorId));
-  for (const c of candidates) check(ids.has(c?.peerId) && c.peerId !== state.coordinatorId && validCandidate(c.invitation,grant));
+  for (const c of candidates) check(ids.has(c?.peerId) && c.peerId !== state.coordinatorId && validCandidate(c.invitation,grant,durable));
   const self = members.find(m => m.tokenHash === hash(proof));
-  check(self && self.identity.id !== state.coordinatorId);
+  check(self && (durable || self.identity.id !== state.coordinatorId));
   return self;
 }
 

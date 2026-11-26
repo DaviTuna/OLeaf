@@ -54,6 +54,7 @@ export type RoomRecord = RoomInput & {
   /** Authenticated identity on this room's independent coordinator. */
   selfId?: string;
   connectionError?: string;
+  offline?: boolean;
 };
 export type Room = RoomRecord & {
   label: string;

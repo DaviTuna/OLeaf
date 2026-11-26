@@ -88,6 +88,26 @@ function gate<T>() {
   const promise=new Promise<T>(done=>{resolve=done;});
   return {promise,resolve};
 }
+describe('native durable rooms',()=>{
+ it('shows an offline saved room and resumes an owner card by ID when its visible code differs',async()=>{
+   const local=fake('owner'),remote=peer(70,'saved-room'),record=room('saved-room','owner');
+   local.emit({rooms:[record]});remote.emit({rooms:[record],joinedRoomIds:[record.id]});
+   const saved={...record,code:remote.invite,selfId:'owner',members:[]};
+   const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),listSavedRooms:vi.fn(async()=>[saved]),resumeSavedRoom:vi.fn(async()=>({...remote.result,resumeProof:'a'.repeat(43)}))};
+   const d=new DirectClient(config,{bridge,createClient:c=>c.profileScope?remote.client:local.client});
+   try{await d.connect();await d.request('join',{code:record.code});expect(bridge.resumeSavedRoom).toHaveBeenCalledWith(record.id);expect(d.getSnapshot().joinedRoomIds).toContain(record.id);}finally{d.close();}
+ });
+ it('keeps an entry during asynchronous recovery and adopts the replacement coordinator',async()=>{
+   const local=fake('local'),first=peer(71,'saved-room'),second=peer(72,'saved-room'),pending=gate<typeof second.result>();let resumes=0;
+   first.emit({joinedRoomIds:[first.id]});second.emit({joinedRoomIds:[second.id]});
+   const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),listSavedRooms:vi.fn(async()=>[{...first.record,code:first.invite,members:[]}]),resumeSavedRoom:vi.fn(async()=>++resumes===1?first.result:pending.promise)};
+   const d=new DirectClient(config,{bridge,createClient:c=>c===first.result.config?first.client:c===second.result.config?second.client:local.client});
+   try{await d.connect();await d.request('join',{code:first.invite});first.emit({status:'error',joinedRoomIds:[]});
+     expect(first.client.close).not.toHaveBeenCalled();pending.resolve(second.result);await vi.waitFor(()=>expect(d.getSnapshot().rooms.find(r=>r.id===first.id)?.selfId).toBe(second.client.identity.id));
+     expect(d.getSnapshot().joinedRoomIds).toContain(first.id);
+   }finally{d.close();}
+ });
+});
 describe('direct room admission',()=>{
   it('commits only one host when concurrent invitations claim the same room',async()=>{
     const one=peer(1,'shared'),two=peer(2,'shared');

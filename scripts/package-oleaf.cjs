@@ -9,23 +9,6 @@ const {releaseVersion, installerConfiguration, validateStaging} = require('./ole
 
 const root = path.resolve(__dirname, '..');
 const nsisPathLimit = 260;
-function connectionProfileInput(input,projectRoot=root) {
-  if(!input)return null;
-  const file=path.resolve(input);
-  if(!fs.lstatSync(file).isFile())throw new Error('O perfil de conexão precisa ser um arquivo regular.');
-  const relative=path.relative(projectRoot,file);
-  if(relative!=='..'&&!relative.startsWith('..'+path.sep)&&!path.isAbsolute(relative)
-    && !require('./export-oleaf-source.cjs').isPrivatePath(relative.split(path.sep)))throw new Error('Guarde o perfil em uma pasta privada ou fora da fonte antes de empacotar.');
-  const config=require('../apps/desktop/preview-config.cjs').readConnectionProfile(file);
-  if(!config)throw new Error('Perfil de conexão ausente.');
-  return config;
-}
-function provisionConnectionProfile(staging, input, projectRoot=root) {
-  const config=connectionProfileInput(input,projectRoot);
-  if(!config)return false;
-  fs.writeFileSync(path.join(staging,'oleaf-connection.json'),JSON.stringify(config,null,2));
-  return true;
-}
 
 async function withShortNsisTemplates(nsisUtil, compile) {
   const original = nsisUtil.nsisTemplatesDir;
@@ -105,7 +88,7 @@ function saveRelease(release, artifacts, {version, staging, manifest}) {
   fs.mkdirSync(release, {recursive: true});
   const temporary = fs.mkdtempSync(path.join(release, '.oleaf-receipt-'));
   const names = artifacts.map(filename => path.basename(filename));
-  const receipt = {version, staging, artifacts: names.map(name => path.join(release, name)), manifest};
+  const receipt = {version, connectionMode: 'direct', staging, artifacts: names.map(name => path.join(release, name)), manifest};
   try {
     for (let index = 0; index < artifacts.length; index++) {
       fs.copyFileSync(artifacts[index], path.join(temporary, names[index]));
@@ -125,7 +108,6 @@ async function main() {
     throw new Error('O instalador OLeaf atual suporta Windows x64.');
   }
   const version = releaseVersion(root);
-  connectionProfileInput(process.env.OLEAF_CONNECTION_CONFIG);
   const release = path.join(root, 'apps/desktop/release');
   const staging = fs.mkdtempSync(path.join(os.tmpdir(), 'oleaf-stage-' + version + '-'));
   const result = spawnSync('powershell.exe', [
@@ -134,7 +116,6 @@ async function main() {
   ], {cwd: root, stdio: 'inherit', windowsHide: true, shell: false});
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error('A construção do pacote OLeaf falhou (exit ' + result.status + ').');
-  provisionConnectionProfile(staging,process.env.OLEAF_CONNECTION_CONFIG);
   const manifest = validateStaging(staging, version);
   fs.writeFileSync(path.join(staging, 'release-manifest.json'), JSON.stringify(manifest, null, 2));
 
@@ -163,4 +144,4 @@ async function main() {
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
 
-module.exports = {validateInstallerArtifacts, withShortNsisTemplates, provisionConnectionProfile};
+module.exports = {validateInstallerArtifacts, withShortNsisTemplates};

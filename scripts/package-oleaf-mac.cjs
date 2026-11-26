@@ -3,7 +3,6 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {spawnSync}=require('node:child_process'),{createRequire}=require('node:module');
 const {assertMacHost,macInstallerConfiguration,validateMacApplication}=require('./oleaf-mac-release.cjs');
 const {releaseVersion,requiredApplicationFiles}=require('./oleaf-release.cjs');
-const {readConnectionProfile}=require('../apps/desktop/preview-config.cjs');
 const {exportSource}=require('./export-oleaf-source.cjs');
 const root=path.resolve(__dirname,'..');
 function run(command,args,{cwd=root,env={},capture=false}={}) {
@@ -15,13 +14,9 @@ function run(command,args,{cwd=root,env={},capture=false}={}) {
 
 async function main() {
   assertMacHost();
-  const signed=process.argv.includes('--signed'),direct=process.argv.includes('--direct');
+  const signed=process.argv.includes('--signed');
   if(signed && !process.env.CSC_LINK && !process.env.CSC_NAME)
     throw new Error('A distribuição notarizada requer uma identidade Developer ID configurada pelo desenvolvedor.');
-  const input=process.env.OLEAF_CONNECTION_CONFIG;
-  if(!direct && !input) throw new Error('Configure o perfil privado de conexão no ambiente de build para manter os convites Windows/Mac. O destinatário não configura isso.');
-  const connection=input?readConnectionProfile(path.resolve(input)):null;
-  if(input && !connection) throw new Error('Perfil privado de conexão ausente.');
   const version=releaseVersion(root),temporary=fs.mkdtempSync(path.join(os.tmpdir(),'oleaf-mac-'));
   try {
     run(process.execPath,['scripts/verify-release-version.mjs','v'+version]);
@@ -51,16 +46,11 @@ async function main() {
     run('lipo',[helper,'-verify_arch','arm64']);
     const source=path.join(temporary,'Codigo-fonte');
     exportSource(root,source);
-    let connectionProfile;
-    if(connection) {
-      connectionProfile=path.join(temporary,'oleaf-connection.json');
-      fs.writeFileSync(connectionProfile,JSON.stringify(connection),{mode:0o600});
-    }
     const output=path.join(temporary,'output');
     const desktop=path.join(root,'apps/desktop'),desktopRequire=createRequire(path.join(desktop,'package.json'));
     const {build,Platform,Arch}=desktopRequire('electron-builder');
     await build({projectDir:desktop,targets:Platform.MAC.createTarget(['dir'],Arch.arm64),
-      config:macInstallerConfiguration(root,{output,application,signed,connectionProfile,source}),publish:'never'});
+      config:macInstallerConfiguration(root,{output,application,signed,source}),publish:'never'});
     const bundle=path.join(output,'mac-arm64/OLeaf.app');
     validateMacApplication(bundle,version);
     const plist=JSON.parse(run('plutil',['-convert','json','-o','-',path.join(bundle,'Contents/Info.plist')],{capture:true}));
@@ -100,7 +90,7 @@ async function main() {
     const release=path.join(desktop,'release');
     fs.mkdirSync(release,{recursive:true});
     fs.copyFileSync(image,path.join(release,name));
-    const receipt={version,platform:'darwin',arch:'arm64',signed,notarized:signed,configured:!!connection,artifacts:[name],
+    const receipt={version,platform:'darwin',arch:'arm64',signed,notarized:signed,configured:false,connectionMode:'direct',artifacts:[name],
       verification:{swiftPolicy:true,arm64:true,codesign:true,entrypoint:true,packagedExecutable:true,diskImage:true,mountedPayload:true,interactiveScreenAudio:false}};
     fs.writeFileSync(path.join(release,'oleaf-mac-release.json'),JSON.stringify(receipt,null,2));
     console.log(JSON.stringify(receipt));

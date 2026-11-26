@@ -21,6 +21,10 @@ if (bridgePage) {
   );
   contextBridge.exposeInMainWorld("oleafDirect",Object.freeze({
     makeInvite:(grant)=>ipcRenderer.invoke("oleaf:direct:invite",grant),
+    listSavedRooms:()=>ipcRenderer.invoke('oleaf:direct:saved'),
+    migrateLegacy:(proofs)=>ipcRenderer.invoke('oleaf:direct:migrate',proofs),
+    authorizeRoomMutation:(payload)=>ipcRenderer.invoke('oleaf:direct:authorize',payload),
+    resumeSavedRoom:(id)=>ipcRenderer.invoke('oleaf:direct:resume',id),
     connectInvite:(text)=>ipcRenderer.invoke("oleaf:direct:connect",text),
     disconnectInvite:(key)=>ipcRenderer.invoke("oleaf:direct:disconnect",key),
     prepareSuccession:(payload)=>ipcRenderer.invoke('oleaf:direct:prepare',payload),

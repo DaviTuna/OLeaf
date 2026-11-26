@@ -2,23 +2,21 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {releaseVersion, requiredApplicationFiles, validateRenderer} = require('./oleaf-release.cjs');
+const {isPrivatePath} = require('./export-oleaf-source.cjs');
 
 function assertMacHost(platform = process.platform, arch = process.arch) {
   if (platform !== 'darwin') throw new Error('O instalador Mac precisa ser compilado e verificado em macOS. Nenhum instalador foi gerado.');
   if (arch !== 'arm64') throw new Error('Use um Mac ou runner macOS arm64 para gerar a versão Apple Silicon.');
 }
 
-function macInstallerConfiguration(root, {output, application, signed = false, connectionProfile, source}) {
+function macInstallerConfiguration(root, {output, application, signed = false, source}) {
   const entitlements = path.join(root, 'native/macos-audio/entitlements.plist');
   return {
     appId:'local.vila.preview', productName:'OLeaf', asar:false, publish:null,
     electronVersion:JSON.parse(fs.readFileSync(path.join(root,'apps/desktop/package.json'),'utf8')).devDependencies.electron,
     directories:{app:application, output, buildResources:path.join(root,'apps/desktop/build')},
     files:['**/*'],
-    extraResources:[
-      ...(connectionProfile ? [{from:connectionProfile,to:'oleaf-connection.json'}] : []),
-      ...(source ? [{from:source,to:'Codigo-fonte'}] : []),
-    ],
+    extraResources:source ? [{from:source,to:'Codigo-fonte'}] : [],
     extraMetadata:{name:'oleaf',version:releaseVersion(root),main:'preview.cjs',author:{name:'TTKPRODUCTIONS'}},
     forceCodeSigning:signed,
     mac:{
@@ -37,7 +35,13 @@ function macInstallerConfiguration(root, {output, application, signed = false, c
 }
 
 function validateMacApplication(bundle, version) {
-  const contents = path.join(bundle,'Contents'), application = path.join(contents,'Resources/app');
+  const contents = path.join(bundle,'Contents');
+  const resources = path.join(contents,'Resources'), application = path.join(resources,'app');
+  if (fs.lstatSync(resources,{throwIfNoEntry:false})?.isDirectory()) {
+    for (const name of fs.readdirSync(resources)) {
+      if (isPrivatePath([name])) throw new Error('Arquivo privado no pacote OLeaf: '+name);
+    }
+  }
   const files = ['Info.plist','MacOS/OLeaf','Resources/app/package.json',
     ...requiredApplicationFiles.filter(name => name !== 'bin/vila-audio-router.exe').map(name=>'Resources/app/'+name),
     'Resources/app/bin/oleaf-audio'];
@@ -52,6 +56,7 @@ function validateMacApplication(bundle, version) {
   function visit(directory, relative='') {
     for (const entry of fs.readdirSync(directory,{withFileTypes:true})) {
       const name=relative+entry.name,absolute=path.join(directory,entry.name);
+      if (isPrivatePath([entry.name])) throw new Error('Arquivo privado no pacote OLeaf: '+name);
       if(entry.isSymbolicLink()) throw new Error('Link inesperado no conteúdo do aplicativo Mac.');
       if(entry.isDirectory()) visit(absolute,name+'/');
       else if(entry.isFile()) payload.set('resources/app/'+name,absolute);
