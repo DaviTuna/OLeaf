@@ -76,6 +76,7 @@ declare global {
     vilaPilot?: { getConfig(): Promise<PilotConfig | null> };
     oleafDirect?:DirectBridge;
     vilaWindow?: {
+      platform?: string;
       appearance(theme: string): Promise<void>;
       authorizeMini?(): Promise<void>;
       trayStatus?(status: {
@@ -1031,7 +1032,7 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
         />
       )}
       {mini.portal}
-      {connectionHelpOpen&&<ConnectionHelp motion={motion} returnFocus={helpOpener.current??undefined} onClose={()=>{
+      {connectionHelpOpen&&<ConnectionHelp platform={window.vilaWindow?.platform} motion={motion} returnFocus={helpOpener.current??undefined} onClose={()=>{
         try{saveConnectionHelpState(localStorage,'seen');}catch{}
         setConnectionHelpOpen(false);
         requestAnimationFrame(()=>{(helpOpener.current??pageSurface.current)?.focus({preventScroll:true});});

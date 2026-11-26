@@ -2,12 +2,17 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 const source = readFileSync(new URL("../preview-preload.cjs", import.meta.url), "utf8");
-function load(href: string, isMainFrame = true) {
+function load(href: string, isMainFrame = true, platform = "win32") {
   const exposed = new Map<string, Record<string, Function>>(), invoke = vi.fn();
-  runInNewContext(source, { URL, location: { href }, process: { isMainFrame }, require: () => ({ contextBridge: { exposeInMainWorld: (name: string, api: Record<string, Function>) => exposed.set(name, api) }, ipcRenderer: { invoke } }) });
+  runInNewContext(source, { URL, location: { href }, process: { isMainFrame, platform }, require: () => ({ contextBridge: { exposeInMainWorld: (name: string, api: Record<string, Function>) => exposed.set(name, api) }, ipcRenderer: { invoke } }) });
   return { exposed, invoke };
 }
 describe("OLeaf preload bridge", () => {
+  it("provides the actual desktop platform only on the owner page",()=>{
+    expect(load("http://127.0.0.1:1470/preview.html",true,"darwin").exposed.get("vilaWindow")?.platform).toBe("darwin");
+    expect(load("http://127.0.0.1:1470/preview.html",true,"win32").exposed.get("vilaWindow")?.platform).toBe("win32");
+    expect(load("about:blank",true,"darwin").exposed.has("vilaWindow")).toBe(false);
+  });
   it("forwards native audio confirmation with the prepared capture ID", () => {
     const { exposed, invoke } = load("http://127.0.0.1:1470/preview.html");
     exposed.get("vilaCapture")!.commitAudio!("prepared-id");

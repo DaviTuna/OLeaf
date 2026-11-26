@@ -30,6 +30,7 @@ if (bridgePage) {
   contextBridge.exposeInMainWorld(
     "vilaWindow",
     Object.freeze({
+      platform: process.platform,
       appearance: (theme) =>
         ipcRenderer.invoke("vila:window:appearance", { theme }),
       authorizeMini: () => ipcRenderer.invoke("vila:window:mini:authorize"),

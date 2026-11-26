@@ -48,7 +48,7 @@ async function main() {
       path.join(root,'native/macos-audio/main.swift'),'-o',helper]);
     fs.chmodSync(helper,0o755);
     run(helper,['--self-test']);
-    run('lipo',['-verify_arch','arm64',helper]);
+    run('lipo',[helper,'-verify_arch','arm64']);
     const source=path.join(temporary,'Codigo-fonte');
     exportSource(root,source);
     let connectionProfile;
@@ -66,7 +66,7 @@ async function main() {
     const plist=JSON.parse(run('plutil',['-convert','json','-o','-',path.join(bundle,'Contents/Info.plist')],{capture:true}));
     if(plist.CFBundleIdentifier!=='local.vila.preview' || plist.CFBundleShortVersionString!==version || !plist.NSAudioCaptureUsageDescription)
       throw new Error('Identidade, versão ou permissões ausentes no aplicativo Mac.');
-    run('lipo',['-verify_arch','arm64',path.join(bundle,'Contents/MacOS/OLeaf')]);
+    run('lipo',[path.join(bundle,'Contents/MacOS/OLeaf'),'-verify_arch','arm64']);
     if(!signed) {
       // Ad-hoc signatures satisfy Apple Silicon execution integrity; they do
       // NOT identify a developer or remove Gatekeeper's confirmation.

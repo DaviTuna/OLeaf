@@ -51,7 +51,7 @@ struct Route: Decodable {
     }
 }
 
-final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
+@MainActor final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var stream: SCStream?
     private var windowWatch: Task<Void, Never>?
     private let queue = DispatchQueue(label: "oleaf.audio.pcm", qos: .userInitiated)
@@ -150,11 +150,11 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
         stream = nil
     }
 
-    func stream(_ stream: SCStream, didStopWithError error: Error) {
+    nonisolated func stream(_ stream: SCStream, didStopWithError error: Error) {
         fail("A captura de áudio do Mac foi interrompida: \(error.localizedDescription)")
     }
 
-    func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
+    nonisolated func stream(_ stream: SCStream, didOutputSampleBuffer sample: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .audio, sample.isValid, let description = sample.formatDescription,
               let format = CMAudioFormatDescriptionGetStreamBasicDescription(description) else { return }
         let asbd = format.pointee
@@ -199,7 +199,7 @@ final class Recorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
-@main struct OLeafAudio {
+@main @MainActor struct OLeafAudio {
     static var recorder: Recorder?
     static func main() async {
         signal(SIGPIPE, SIG_IGN)
