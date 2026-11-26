@@ -1,0 +1,63 @@
+{
+  "name": "@risk/desktop",
+  "version": "0.4.5",
+  "private": true,
+  "description": "OLeaf â€” Compartilhamento de tela direto entre amigos",
+  "homepage": "https://github.com/xxsamboladiones/Risk-P2P",
+  "author": {
+    "name": "TTKPRODUCTIONS"
+  },
+  "main": "preview.cjs",
+  "type": "module",
+  "scripts": {
+    "dev": "node ../../scripts/dev-oleaf.cjs",
+    "dev:legacy": "node ../../scripts/prepare-desktop-backend.mjs --debug && concurrently -k \"pnpm --filter @risk/web dev\" \"wait-on http://localhost:5173 && tsc && electron dist/main.js\"",
+    "build": "node ../../scripts/package-oleaf.cjs",
+    "build:win": "node ../../scripts/package-oleaf.cjs",
+    "build:mac": "node ../../scripts/package-oleaf-mac.cjs",
+    "build:linux": "node ../../scripts/package-oleaf.cjs --linux",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.7",
+    "concurrently": "^9.1.2",
+    "electron": "43.4.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5",
+    "wait-on": "^8.0.1"
+  },
+  "build": {
+    "appId": "local.vila.preview",
+    "productName": "OLeaf",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "preview*.cjs",
+      "tray-preload.cjs",
+      "tray-renderer.js",
+      "tray.html",
+      "build/icon.*",
+      "build/oleaf.svg"
+    ],
+    "extraResources": [],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "linux": {
+      "executableName": "risk",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "icon": "build/icon.png",
+      "category": "Network",
+      "maintainer": "Risk P2P <xxsamboladiones@users.noreply.github.com>",
+      "artifactName": "Risk-${version}-${arch}.${ext}"
+    }
+  }
+}

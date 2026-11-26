@@ -1,0 +1,436 @@
+import {
+  Check,
+  Copy,
+  DoorOpen,
+  Link,
+  Plus,
+  Save,
+  Trash2,
+  Users,
+} from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { Modal, type ModalHandle } from "./components";
+import {
+  formatRoomCode,
+  roomErrorMessage,
+  type Room,
+  type RoomInput,
+  type RoomRecord,
+} from "./rooms";
+
+import { RoomVisualEditor } from "./RoomVisualEditor";
+import { readRoomVisual, type RoomVisualData } from "./room-personalization";
+import {directInviteInfo} from './direct-client';
+
+type PanelBase = { origin: DOMRect; opener: HTMLButtonElement };
+export type RoomPanel = PanelBase &
+  (
+    | { kind: "create" | "join" }
+    | { kind: "edit" | "invite" | "delete"; roomId: string }
+    | { kind: "switch"; target: RoomRecord }
+  );
+export function RoomDialogs({
+  panel,
+  room: currentRoom,
+  motion,
+  busy,
+  sharing,
+  onSave,
+  onJoin,
+  onDelete,
+  onSwitch,
+  onClose,
+  remote = false,
+  direct = false,
+  onInvitation,
+}: {
+  panel: RoomPanel;
+  room?: Room;
+  motion: boolean;
+  busy: boolean;
+  sharing: boolean;
+  remote?: boolean;
+  direct?: boolean;
+  onInvitation?(roomId:string,address?:string):Promise<string>;
+  onSave(input: RoomInput, visual: RoomVisualData): Promise<void>;
+  onJoin(code: string): Promise<boolean | void>;
+  onDelete(): Promise<void>;
+  onSwitch(): Promise<void>;
+  onClose(): void;
+}) {
+  // Keep the deleted room's content mounted until its exit animation completes.
+  const initialRoom = useRef(currentRoom);
+  const room = currentRoom ?? initialRoom.current;
+  const [visual, setVisual] = useState<RoomVisualData>(() =>
+    room && panel.kind === "edit" ? room.visual ?? readRoomVisual(room.id) : {},
+  );
+  const [imagePending, setImagePending] = useState(false);
+  const [fields, setFields] = useState<RoomInput>(() =>
+    room
+      ? {
+          name: room.name,
+          description: room.description,
+          kind: room.kind,
+          capacity: room.capacity,
+        }
+      : { name: "", description: "", kind: "screen" },
+  );
+  const [code, setCode] = useState(""),
+    [error, setError] = useState(""),
+    [pending, setPending] = useState(false),
+    [copied, setCopied] = useState(false);
+  const mounted = useRef(true),
+    working = useRef(false),
+    fieldId = useId();
+  const modal = useRef<ModalHandle>(null);
+  const [invitation,setInvitation]=useState(''),[address,setAddress]=useState('');
+  const makeInvitation=useRef(onInvitation);
+  useEffect(()=>{
+    if(panel.kind!=='invite'||!room||!direct||!makeInvitation.current)return;
+    let cancelled=false;setPending(true);
+    void makeInvitation.current(room.id).then(text=>{if(!cancelled)setInvitation(text);},reason=>{if(!cancelled)setError(roomErrorMessage(reason));})
+      .finally(()=>{if(!cancelled)setPending(false);});
+    return()=>{cancelled=true;};
+  },[panel.kind,room?.id,direct]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const blocked = pending || busy || imagePending;
+  const run = async (
+    action: () => Promise<boolean | void>,
+    dismiss = false,
+  ) => {
+    if (working.current || busy) return;
+    working.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const completed = await action();
+      if (dismiss && completed !== false && mounted.current)
+        modal.current?.close();
+    } catch (reason) {
+      if (mounted.current) setError(roomErrorMessage(reason));
+    } finally {
+      working.current = false;
+      if (mounted.current) setPending(false);
+    }
+  };
+  const title =
+    panel.kind === "create"
+      ? "Criar uma sala"
+      : panel.kind === "join"
+        ? "Entrar com código"
+        : panel.kind === "edit"
+          ? "Editar sala"
+          : panel.kind === "invite"
+            ? "Convidar para a sala"
+            : panel.kind === "delete"
+              ? "Excluir sala?"
+              : "Trocar de sala?";
+  const fieldError = error && (
+    <p className="v-field-error" role="alert">
+      {error}
+    </p>
+  );
+  const joinHelp = direct ? 'Cole o convite completo OLEAF1 enviado pelo anfitrião. O app dele precisa estar aberto e a rede deve permitir conexão direta.' : remote
+    ? "Digite o código de 8 caracteres enviado por quem criou a sala."
+    : "Digite o código de 8 caracteres. Por enquanto, ele encontra salas salvas neste dispositivo.";
+  const inviteHelp = direct ? 'Envie este convite completo ao seu amigo. Ele vale por até 24 horas a partir da emissão. A sala pode continuar com outro participante preparado quando o coordenador sair. Todos precisam usar a versão atual; cada amigo também pode criar suas próprias salas.' : remote
+    ? "Compartilhe este código com quem você quer convidar. A outra pessoa precisa usar o aplicativo conectado ao mesmo servidor."
+    : "Este é o código de convite da sua sala. A entrada em outro computador estará disponível quando o servidor estiver conectado.";
+  const close = (
+    <button
+      className="btn ghost"
+      type="button"
+      onClick={() => modal.current?.close()}
+      disabled={blocked}
+    >
+      Cancelar
+    </button>
+  );
+  return (
+    <Modal
+      title={title}
+      origin={panel.origin}
+      returnFocus={panel.opener}
+      motion={motion}
+      onClose={onClose}
+      dismissible={!blocked}
+      controllerRef={modal}
+    >
+      {(panel.kind === "create" || (panel.kind === "edit" && room)) && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!blocked) void run(() => onSave(fields, visual), true);
+          }}
+        >
+          <div className="v-modal-body v-room-form">
+
+            <label className="v-field-label" htmlFor={`${fieldId}-name`}>
+              Nome da sala
+            </label>
+            <input
+              id={`${fieldId}-name`}
+              className="input"
+              value={fields.name}
+              onChange={(event) => {
+                setFields((value) => ({ ...value, name: event.target.value }));
+                setError("");
+              }}
+              minLength={3}
+              maxLength={40}
+              required
+              placeholder="Como vai chamar o seu espaço?"
+              disabled={blocked}
+              data-autofocus
+            />
+            <label className="v-field-label" htmlFor={`${fieldId}-description`}>
+              Descrição <small>opcional</small>
+            </label>
+            <textarea
+              id={`${fieldId}-description`}
+              className="input"
+              value={fields.description}
+              onChange={(event) =>
+                setFields((value) => ({
+                  ...value,
+                  description: event.target.value,
+                }))
+              }
+              maxLength={160}
+              rows={2}
+              placeholder="O que vocês vão compartilhar?"
+              disabled={blocked}
+            />
+            <RoomVisualEditor
+              kind={fields.kind}
+              value={visual}
+              onChange={setVisual}
+              disabled={blocked}
+              onPending={setImagePending}
+            />
+            {panel.kind === "create" && (
+              <p className="v-helper">
+                Você entra na sala assim que ela for criada. Suas outras salas
+                continuam conectadas.
+              </p>
+            )}
+            {fieldError}
+          </div>
+          <div className="v-modal-footer">
+            {close}
+            <button
+              className="btn primary"
+              type="submit"
+              disabled={blocked}
+              aria-busy={blocked}
+            >
+              {panel.kind === "create" ? (
+                <Plus size={16} />
+              ) : (
+                <Save size={16} />
+              )}{" "}
+              {blocked
+                ? "Salvando…"
+                : panel.kind === "create"
+                  ? "Criar e entrar"
+                  : "Salvar alterações"}
+            </button>
+          </div>
+        </form>
+      )}
+      {panel.kind === "join" && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            void run(() => onJoin(code), true);
+          }}
+        >
+          <div className="v-modal-body v-room-form">
+            <span className="v-about-symbol">
+              <Link size={26} />
+            </span>
+            <label className="v-field-label" htmlFor={`${fieldId}-code`}>
+              {direct?'Convite direto':'Código da sala'}
+            </label>
+            <input
+              id={`${fieldId}-code`}
+              className={direct?'input v-direct-code':'input v-code-input'}
+              value={code}
+              onChange={(event) => {
+                setCode(event.target.value);
+                setError("");
+              }}
+              maxLength={direct?8192:20}
+              placeholder={direct?'OLEAF1.…':'ABCD-EFGH'}
+              required
+              autoComplete="off"
+              spellCheck={false}
+              disabled={blocked}
+              data-autofocus
+            />
+            <p className="v-helper">{joinHelp}</p>
+            {fieldError}
+          </div>
+          <div className="v-modal-footer">
+            {close}
+            <button
+              className="btn primary"
+              type="submit"
+              disabled={blocked || !code.trim()}
+              aria-busy={blocked}
+            >
+              <DoorOpen size={16} />
+              {blocked ? "Entrando…" : "Entrar na sala"}
+            </button>
+          </div>
+        </form>
+      )}
+      {panel.kind === "invite" && room && (
+        <>
+          <div className="v-modal-body">
+            <span className="v-about-symbol">
+              <Users size={27} />
+            </span>
+            <h3 className="v-invite-room-name">{room.name}</h3>
+            <p className="v-helper">{inviteHelp}</p>
+            <label
+              className="v-field-label v-invite-code-label"
+              htmlFor={`${fieldId}-invite`}
+            >
+              {direct?'Convite direto':'Código da sala'}
+            </label>
+            <div className={'v-invite-code'+(direct?' v-direct-invite':'')}>
+              <input
+                id={`${fieldId}-invite`}
+                aria-label={direct?'Convite direto':'Código da sala'}
+                value={direct?invitation:formatRoomCode(room.code)}
+                placeholder={direct&&pending?'Preparando convite…':undefined}
+                readOnly
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <button
+                className="btn primary"
+                disabled={blocked||(direct&&!invitation)}
+                onClick={() =>
+                  void run(async () => {
+                    try {
+                      await navigator.clipboard.writeText(
+                        direct?invitation:formatRoomCode(room.code),
+                      );
+                      setCopied(true);
+                    } catch {
+                      throw new Error("clipboard");
+                    }
+                  })
+                }
+              >
+                {copied ? <Check size={17} /> : <Copy size={17} />}{" "}
+                {copied ? "Copiado" : direct?'Copiar convite':"Copiar código"}
+              </button>
+            </div>
+            {direct&&<>
+              {directInviteInfo(invitation)&&<p className="v-helper">Válido até {new Date(directInviteInfo(invitation)!.expiresAt).toLocaleString('pt-BR')}.</p>}
+              <p className="v-helper">Funciona em rede local ou com IP diretamente acessível. Na internet, CGNAT e bloqueios do roteador podem impedir a conexão. Nenhum servidor externo é usado.</p>
+              {room.canManage&&<details className="v-helper"><summary>Usar outro endereço de conexão</summary>
+                <p>Endereços locais atuais: {directInviteInfo(invitation)?.endpoints.map(e=>`${e.host.includes(':')?'['+e.host+']':e.host}:${e.port}`).join(', ')||'Gere um convite para ver a porta.'}</p>
+                <p>Se você já configura encaminhamento TCP, a porta pública informada deve apontar para a porta local acima. Ela pode mudar ao reabrir o app. A mídia WebRTC também precisa de acesso direto entre os participantes. Isso não altera o roteador nem libera o firewall.</p>
+                <label className="v-field-label" htmlFor={`${fieldId}-address`}>IP acessível e porta (opcional)</label>
+                <input id={`${fieldId}-address`} className="input" value={address} onChange={e=>setAddress(e.target.value)} maxLength={80} placeholder="192.168.1.10:50000 ou [IPv6]:50000"/>
+                <button type="button" className="btn ghost" disabled={blocked} onClick={()=>void run(async()=>{
+                  if(onInvitation){setInvitation(await onInvitation(room.id,address));setCopied(false);}
+                })}>Atualizar convite</button>
+              </details>}
+            </>}
+            <p className="v-helper">{room.label}</p>
+            {error && (
+              <p className="v-field-error" role="alert">
+                {direct?error:'Não foi possível copiar. Selecione o código acima para copiar manualmente.'}
+              </p>
+            )}
+          </div>
+          <div className="v-modal-footer">
+            <button
+              className="btn primary"
+              onClick={() => modal.current?.close()}
+              disabled={blocked}
+            >
+              Pronto
+            </button>
+          </div>
+        </>
+      )}
+      {panel.kind === "delete" && room && (
+        <>
+          <div className="v-modal-body">
+            <p className="v-confirm-text">
+              A sala <strong>{room.name}</strong> será excluída junto com seu
+              código de convite.
+            </p>
+            <p className="v-helper">
+              Esta ação não pode ser desfeita.
+              {sharing ? " O compartilhamento desta sala será encerrado." : ""}
+            </p>
+            {fieldError}
+          </div>
+          <div className="v-modal-footer">
+            {close}
+            <button
+              className="btn danger"
+              onClick={() => void run(onDelete, true)}
+              disabled={blocked}
+              aria-busy={blocked}
+            >
+              <Trash2 size={16} />
+              {blocked ? "Excluindo…" : "Excluir sala"}
+            </button>
+          </div>
+        </>
+      )}
+      {panel.kind === "switch" && (
+        <>
+          <div className="v-modal-body">
+            <p className="v-confirm-text">
+              Entrar em <strong>{panel.target.name}</strong>?
+            </p>
+            <p className="v-helper">
+              Seu compartilhamento atual será encerrado ao trocar de sala.
+            </p>
+            {fieldError}
+          </div>
+          <div className="v-modal-footer">
+            {close}
+            <button
+              className="btn primary"
+              onClick={() => void run(onSwitch, true)}
+              disabled={blocked}
+              aria-busy={blocked}
+            >
+              <DoorOpen size={16} />
+              {blocked ? "Entrando…" : "Trocar de sala"}
+            </button>
+          </div>
+        </>
+      )}
+      {"roomId" in panel && !room && (
+        <>
+          <div className="v-modal-body">
+            <p className="v-helper">Esta sala não está mais disponível.</p>
+          </div>
+          <div className="v-modal-footer">
+            <button
+              className="btn primary"
+              onClick={() => modal.current?.close()}
+            >
+              Fechar
+            </button>
+          </div>
+        </>
+      )}
+    </Modal>
+  );
+}

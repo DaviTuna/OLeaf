@@ -1,0 +1,104 @@
+name: Build OLeaf macOS Apple Silicon
+on:
+  workflow_dispatch:
+    inputs:
+      signing:
+        description: Distribution signing
+        type: choice
+        options: [experimental, notarized]
+        default: experimental
+      connection:
+        description: Configured uses the same private connection profile as Windows
+        type: choice
+        options: [configured, direct-development]
+        default: configured
+permissions:
+  contents: read
+concurrency:
+  group: oleaf-mac-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  package:
+    permissions:
+      contents: write
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify native Apple Silicon runner
+        run: test "$(uname -m)" = arm64
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/verify-release-version.mjs
+      - run: pnpm --filter @risk/desktop test --maxWorkers=1 --minWorkers=1
+      - run: pnpm --filter @risk/web test --maxWorkers=1 --minWorkers=1
+      - run: node --test scripts/oleaf-mac-release.test.cjs scripts/oleaf-release.test.cjs scripts/mac-build-envelope.test.cjs
+      - name: Provision connection profile without exposing it in source or logs
+        if: inputs.connection == 'configured'
+        env:
+          PROFILE: ${{ secrets.OLEAF_CONNECTION_PROFILE }}
+          OLEAF_ARTIFACT_PASSWORD: ${{ secrets.OLEAF_ARTIFACT_PASSWORD }}
+        run: |
+          node <<'NODE'
+          const fs=require('fs'),path=require('path');
+          const {readConnectionProfile}=require('./apps/desktop/preview-config.cjs');
+          if(!process.env.PROFILE) throw Error('The developer must configure OLEAF_CONNECTION_PROFILE. The recipient does not configure the app.');
+          if(!process.env.OLEAF_ARTIFACT_PASSWORD || process.env.OLEAF_ARTIFACT_PASSWORD.length<32) throw Error('Configure a private artifact password before building an installer with a connection profile.');
+          const file=path.join(process.env.RUNNER_TEMP,'oleaf-connection.json');
+          fs.writeFileSync(file,process.env.PROFILE,{mode:0o600});
+          readConnectionProfile(file);
+          fs.appendFileSync(process.env.GITHUB_ENV,'OLEAF_CONNECTION_CONFIG='+file+'\n');
+          NODE
+      - name: Build and verify the complete Mac application and DMG
+        env:
+          SIGNING: ${{ inputs.signing }}
+          CONNECTION: ${{ inputs.connection }}
+          CSC_LINK: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          args=()
+          if [ "$SIGNING" = notarized ]; then args+=(--signed); fi
+          if [ "$CONNECTION" = direct-development ]; then args+=(--direct); fi
+          node scripts/package-oleaf-mac.cjs "${args[@]}"
+      - name: Protect the configured installer before public artifact upload
+        if: inputs.connection == 'configured'
+        env:
+          OLEAF_ARTIFACT_PASSWORD: ${{ secrets.OLEAF_ARTIFACT_PASSWORD }}
+        run: |
+          node <<'NODE'
+          const fs=require('fs'),path=require('path'),{transform}=require('./scripts/mac-build-envelope.cjs');
+          (async()=>{
+            const directory='apps/desktop/release';
+            const files=fs.readdirSync(directory).filter(name=>/^OLeaf-.*-macOS-arm64.*\.dmg$/.test(name));
+            if(files.length!==1) throw Error('Expected exactly one freshly built installer.');
+            const input=path.join(directory,files[0]);
+            await transform('encrypt',input,input+'.enc',process.env.OLEAF_ARTIFACT_PASSWORD);
+          })().catch(error=>{console.error(error.message);process.exitCode=1});
+          NODE
+      - name: Transfer the build through a release without Actions artifact storage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CONNECTION: ${{ inputs.connection }}
+          BUILD_TAG: mac-arm64-build-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          files=(apps/desktop/release/oleaf-mac-release.json)
+          if [ "$CONNECTION" = configured ]; then
+            files+=(apps/desktop/release/OLeaf-*-macOS-arm64*.dmg.enc)
+          else
+            files+=(apps/desktop/release/OLeaf-*-macOS-arm64*.dmg)
+          fi
+          gh release create "$BUILD_TAG" "${files[@]}" --prerelease --title "OLeaf Mac arm64 build" --notes "Developer build transfer. Configured installers are encrypted; the recipient receives the normal DMG after developer validation."
+      - name: Remove developer-provisioned connection file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/oleaf-connection.json"

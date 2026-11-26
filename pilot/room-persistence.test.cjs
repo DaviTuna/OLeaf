@@ -1,0 +1,116 @@
+"use strict";
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { once } = require("node:events");
+const { WebSocket } = require("ws");
+const { createPilotServer } = require("./server.cjs");
+
+const accessKey = "local-test-key";
+const image = "data:image/png;base64,iVBORw0KGgo=";
+const input = { name: "Shared room", kind: "screen", visual: { image, banner: image, color: "#555555" } };
+
+function fixture(t) {
+  const directory = fs.mkdtempSync(join(tmpdir(), "oleaf-rooms-test-"));
+  const storagePath = join(directory, "rooms.json");
+  let pilot;
+  t.after(async () => {
+    await pilot?.close();
+    fs.rmSync(storagePath, { force: true });
+    fs.rmdirSync(directory);
+  });
+  return {
+    storagePath,
+    async start() {
+      await pilot?.close();
+      pilot = createPilotServer({ accessKey, port: 0, storagePath });
+      return (await pilot.start()).port;
+    },
+  };
+}
+
+async function connect(port, resumeToken) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/signal`);
+  await once(socket, "open");
+  let sequence = 0;
+  async function request(op, data = {}) {
+    const id = String(++sequence);
+    const reply = new Promise(resolve => {
+      function receive(raw) {
+        const response = JSON.parse(raw);
+        if (response.id !== id) return;
+        socket.off("message", receive);
+        resolve(response);
+      }
+      socket.on("message", receive);
+    });
+    socket.send(JSON.stringify({ id, op, data }));
+    return reply;
+  }
+  const hello = await request("hello", { key: accessKey, name: "Same Name", resumeToken, rejoin: true });
+  assert.equal(hello.ok, true);
+  return { request, welcome: hello.result };
+}
+
+test("restart preserves the invite, artwork, known rooms and owner while ending memberships", async t => {
+  const store = fixture(t);
+  let port = await store.start();
+  let owner = await connect(port);
+  const created = await owner.request("create", input);
+  assert.equal(created.ok, true);
+  const { id, code, visual } = created.result;
+  const guest = await connect(port);
+  assert.equal((await guest.request("join", { code })).ok, true);
+  const token = owner.welcome.resumeToken;
+  const disk = fs.readFileSync(store.storagePath, "utf8");
+  assert.ok(!disk.includes(token) && !disk.includes(accessKey));
+  port = await store.start();
+  owner = await connect(port, token);
+  assert.equal(owner.welcome.rooms[0].ownerId, owner.welcome.identity.id);
+  assert.deepEqual(owner.welcome.rooms[0].members, []);
+  assert.deepEqual(owner.welcome.joinedRoomIds, []);
+  assert.equal(owner.welcome.activeRoomId, null);
+  const returning = await connect(port, guest.welcome.resumeToken);
+  assert.equal(returning.welcome.rooms[0].id, id);
+  const invited = await connect(port);
+  assert.deepEqual(invited.welcome.rooms, []);
+  assert.equal((await invited.request("lookup", { code })).result.visual.color, "#555555");
+  for (const assetId of [visual.imageId, visual.bannerId]) {
+    assert.equal((await invited.request("roomAsset", { roomId: id, assetId })).result, image);
+  }
+  assert.equal((await invited.request("remove", { id })).error.code, "NOT_ALLOWED");
+  assert.equal((await owner.request("update", { id, input: { ...input, name: "Renamed", visual } })).ok, true);
+  port = await store.start();
+  owner = await connect(port, token);
+  assert.equal(owner.welcome.rooms[0].name, "Renamed");
+  assert.equal((await owner.request("remove", { id })).ok, true);
+  const fresh = await connect(await store.start());
+  assert.equal((await fresh.request("lookup", { code })).error.code, "NOT_FOUND");
+});
+
+test("write failure leaves the previous room visible and a retry works", async t => {
+  const store = fixture(t);
+  const owner = await connect(await store.start());
+  const { result: room } = await owner.request("create", input);
+  const saved = fs.readFileSync(store.storagePath);
+  fs.unlinkSync(store.storagePath);
+  fs.mkdirSync(store.storagePath);
+  try {
+    const update = await owner.request("update", { id: room.id, input: { ...input, name: "Retry" } });
+    assert.equal(update.ok, false);
+    assert.equal((await owner.request("list")).result[0].name, input.name);
+  } finally {
+    fs.rmdirSync(store.storagePath);
+    fs.writeFileSync(store.storagePath, saved);
+  }
+  assert.equal((await owner.request("update", { id: room.id, input: { ...input, name: "Retry" } })).ok, true);
+});
+
+test("invalid state is preserved for recovery", t => {
+  const { storagePath } = fixture(t);
+  fs.writeFileSync(storagePath, "{broken");
+  assert.throws(() => createPilotServer({ accessKey, storagePath }), /arquivo de salas/i);
+  assert.equal(fs.readFileSync(storagePath, "utf8"), "{broken");
+});

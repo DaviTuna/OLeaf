@@ -1,0 +1,14 @@
+node_modules/
+.pnpm-store/
+.vs/
+dist/
+target/
+.env
+infrastructure/coturn/.env.production
+*.log
+coverage/
+*.tsbuildinfo
+release/
+apps/desktop/resources/backend/
+.risk/
+.DS_Store

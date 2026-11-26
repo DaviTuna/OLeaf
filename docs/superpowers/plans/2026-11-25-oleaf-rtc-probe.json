@@ -1,0 +1,9 @@
+{
+  "script": "scripts/probe-gameplay-rtc.cjs",
+  "workload": "Three PeerSessions share one Electron renderer and use in-memory signaling, no STUN/TURN. Client A publishes a moving 1280x720 synthetic canvas to B, then C joins after B decodes video. Main process schedules frame requests. Default GPU and background policy.",
+  "windowSamples": [
+    { "visibility": "visible", "intervalMs": 3200, "sourceFrameRequests": 70, "rendererCpuPercent": 0.945, "decodedFrameDelta": { "b": 32, "c": 33 }, "outbound": { "codec": "video/VP8", "resolution": "320x180", "fps": [10, 11], "kbps": [40, 42], "qualityLimitationReason": "bandwidth" } },
+    { "visibility": "hidden", "intervalMs": 3200, "sourceFrameRequests": 69, "rendererCpuPercent": 0.989, "decodedFrameDelta": { "b": 32, "c": 32 }, "outbound": { "codec": "video/VP8", "resolution": "480x270", "fps": [10, 10], "kbps": [70, 99], "qualityLimitationReason": "bandwidth" } }
+  ],
+  "limits": "Short sequential startup samples. All clients share the renderer CPU figure. No physical display capture, game, GPU utilization or internet path measured. Encoder implementation and hardware efficiency unavailable."
+}

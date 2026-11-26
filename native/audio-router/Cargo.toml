@@ -1,0 +1,13 @@
+[package]
+name = "vila-audio-router"
+version = "0.4.5"
+edition = "2021"
+license = "AGPL-3.0-only"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+wasapi = "=0.26.0"
+sysinfo = { version = "=0.40.1", default-features = false, features = ["system"] }

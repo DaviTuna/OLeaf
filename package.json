@@ -1,0 +1,35 @@
+{
+  "name": "risk-p2p",
+  "private": true,
+  "packageManager": "pnpm@10.15.0",
+  "scripts": {
+    "build:audio": "cargo build --manifest-path native/audio-router/Cargo.toml --locked --release --target x86_64-pc-windows-msvc -j 1",
+    "dev:preview": "pnpm --filter @risk/web exec vite --host 127.0.0.1 --port 1470 --strictPort",
+    "build:preview": "pnpm build:web",
+    "dev": "pnpm --filter @risk/desktop dev",
+    "dev:web": "pnpm --filter @risk/web dev",
+    "dev:desktop": "pnpm --filter @risk/desktop dev",
+    "dev:legacy": "pnpm --filter @risk/desktop dev:legacy",
+    "build": "node scripts/build-oleaf-assets.cjs",
+    "build:web": "pnpm --filter @risk/web build",
+    "build:backend:desktop": "node scripts/prepare-desktop-backend.mjs",
+    "build:backend:desktop:debug": "node scripts/prepare-desktop-backend.mjs --debug",
+    "build:desktop": "node scripts/package-oleaf.cjs",
+    "verify:build-env": "node scripts/verify-build-env.mjs",
+    "verify:turn-config": "node scripts/verify-turn-config.mjs",
+    "verify:migrations": "node scripts/verify-migration-integrity.mjs",
+    "verify:packaged-origin": "node scripts/verify-packaged-renderer-origin.mjs",
+    "verify:packaged-two-instances": "node scripts/verify-packaged-two-instances.mjs",
+    "package:win": "node scripts/package-oleaf.cjs",
+    "package:mac": "node scripts/package-oleaf-mac.cjs",
+    "package:linux": "node scripts/package-oleaf.cjs --linux",
+    "package:linux:docker": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-linux-docker.ps1",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "test:release": "node --test scripts/oleaf-release.test.cjs"
+  },
+  "dependencies": {
+    "ws": "8.23.0"
+  },
+  "version": "0.4.5"
+}

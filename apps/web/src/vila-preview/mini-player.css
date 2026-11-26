@@ -1,0 +1,17 @@
+*{box-sizing:border-box}
+html,body,#oleaf-mini-root{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#000}
+body{color:#f5f5f7;font:12px 'Segoe UI',sans-serif;user-select:none}
+.o-mini-player{position:relative;width:100%;height:100%;overflow:hidden;border:0;outline:0;background:#000;touch-action:none;cursor:grab}
+.o-mini-player:active{cursor:grabbing}
+.o-mini-player>video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:auto}
+.o-mini-title,.o-mini-controls{position:absolute;z-index:2;display:flex;align-items:center;gap:6px;right:8px;opacity:0;visibility:hidden;pointer-events:none;transition:opacity 120ms,visibility 120ms}
+.o-mini-title{top:8px}
+.o-mini-controls{bottom:8px}
+.o-mini-player[data-controls="true"] .o-mini-title,.o-mini-player[data-controls="true"] .o-mini-controls{opacity:1;visibility:visible;pointer-events:auto}
+button{display:grid;place-items:center;width:30px;height:30px;padding:0;border:1px solid #ffffff20;border-radius:7px;background:#131316dd;color:#f5f5f7;cursor:pointer;font:inherit;touch-action:manipulation}
+button:hover{background:#303037ee}
+button:focus-visible,input:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.o-mini-stop{color:#ff757e}
+input{width:90px;accent-color:var(--gold,#f0525a);cursor:pointer}
+@media(prefers-reduced-motion:reduce){.o-mini-title,.o-mini-controls{transition:none}}
+.no-anim .o-mini-title,.no-anim .o-mini-controls{transition:none}
