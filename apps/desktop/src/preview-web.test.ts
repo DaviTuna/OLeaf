@@ -7,20 +7,20 @@ import { describe, expect, it, vi } from "vitest";
 const { startPreviewWeb } = createRequire(import.meta.url)("../preview-web.cjs");
 const { readPilotConfig, registerPilotConfig, readConnectionProfile, readStartupPilotConfig } = createRequire(import.meta.url)("../preview-config.cjs");
 describe("portable desktop boundaries", () => {
-  it("restores an explicitly provisioned signaling profile and keeps the old profile namespace", async () => {
+  it.each(["win32", "darwin"])("restores an explicitly provisioned signaling profile on %s and keeps the old profile namespace", async (platform) => {
     const root=await mkdtemp(path.join(tmpdir(),'oleaf-startup-config-'));
     const appDirectory=path.join(root,'resources','app');
     const config={signalUrl:'wss://example.com/signal',accessKey:'a'.repeat(48),profileScope:'old-pilot-profile'};
     await mkdir(appDirectory,{recursive:true});
     try {
-      expect(readStartupPilotConfig({appDirectory,portable:true,env:{}})).toBeNull();
-      await writeFile(path.join(root,'oleaf-connection.json'),JSON.stringify(config));
-      expect(readStartupPilotConfig({appDirectory,portable:true,env:{}})).toEqual(config);
-      expect(readStartupPilotConfig({appDirectory,portable:false,env:{}})).toBeNull();
-      expect(readStartupPilotConfig({appDirectory,portable:true,env:{OLEAF_TEST_HEADLESS:'1'}})).toBeNull();
+      expect(readStartupPilotConfig({appDirectory,portable:true,platform,env:{}})).toBeNull();
+      await writeFile(path.resolve(appDirectory,platform==='darwin'?'../oleaf-connection.json':'../../oleaf-connection.json'),JSON.stringify(config));
+      expect(readStartupPilotConfig({appDirectory,portable:true,platform,env:{}})).toEqual(config);
+      expect(readStartupPilotConfig({appDirectory,portable:false,platform,env:{}})).toBeNull();
+      expect(readStartupPilotConfig({appDirectory,portable:true,platform,env:{OLEAF_TEST_HEADLESS:'1'}})).toBeNull();
       const fixture=path.join(root,'fixture.json');
       await writeFile(fixture,JSON.stringify({...config,signalUrl:'ws://127.0.0.1:12345/signal',localOnly:true}));
-      expect(readStartupPilotConfig({appDirectory,portable:true,env:{OLEAF_TEST_HEADLESS:'1',OLEAF_TEST_CONFIG:fixture}})).toMatchObject({localOnly:true,signalUrl:'ws://127.0.0.1:12345/signal'});
+      expect(readStartupPilotConfig({appDirectory,portable:true,platform,env:{OLEAF_TEST_HEADLESS:'1',OLEAF_TEST_CONFIG:fixture}})).toMatchObject({localOnly:true,signalUrl:'ws://127.0.0.1:12345/signal'});
     } finally { await rm(root,{recursive:true,force:true}); }
   });
   it("rejects insecure, test-only and server-secret fields in a provisioned profile", async () => {

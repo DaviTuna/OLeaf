@@ -77,6 +77,7 @@ async function main() {
     run(process.execPath,[desktopRequire.resolve('electron/cli.js'),'scripts/verify-direct-launch.cjs'],{
       env:{OLEAF_DIRECT_APP_ROOT:path.join(bundle,'Contents/Resources/app')},
     });
+    run(process.execPath,['scripts/verify-oleaf-mac-executable.cjs',bundle]);
     // Only a fully built and verified bundle reaches the disk image.
     const imageRoot=path.join(temporary,'image');
     fs.mkdirSync(imageRoot);
@@ -89,11 +90,18 @@ async function main() {
     const name=`OLeaf-${version}-macOS-arm64${signed?'':'-EXPERIMENTAL'}.dmg`,image=path.join(temporary,name);
     run('hdiutil',['create','-volname','OLeaf','-srcfolder',imageRoot,'-ov','-format','UDZO',image]);
     run('hdiutil',['verify',image]);
+    const mounted=path.join(temporary,'mounted');
+    fs.mkdirSync(mounted);
+    run('hdiutil',['attach',image,'-readonly','-nobrowse','-mountpoint',mounted]);
+    try {
+      validateMacApplication(path.join(mounted,'OLeaf.app'),version);
+      run('codesign',['--verify','--deep','--strict',path.join(mounted,'OLeaf.app')]);
+    } finally {run('hdiutil',['detach',mounted]);}
     const release=path.join(desktop,'release');
     fs.mkdirSync(release,{recursive:true});
     fs.copyFileSync(image,path.join(release,name));
     const receipt={version,platform:'darwin',arch:'arm64',signed,notarized:signed,configured:!!connection,artifacts:[name],
-      verification:{swiftPolicy:true,arm64:true,codesign:true,entrypoint:true,diskImage:true,interactiveScreenAudio:false}};
+      verification:{swiftPolicy:true,arm64:true,codesign:true,entrypoint:true,packagedExecutable:true,diskImage:true,mountedPayload:true,interactiveScreenAudio:false}};
     fs.writeFileSync(path.join(release,'oleaf-mac-release.json'),JSON.stringify(receipt,null,2));
     console.log(JSON.stringify(receipt));
   } finally {fs.rmSync(temporary,{recursive:true,force:true});}
