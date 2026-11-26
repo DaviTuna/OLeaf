@@ -98,7 +98,7 @@ jobs:
           else
             files+=(apps/desktop/release/OLeaf-*-macOS-arm64*.dmg)
           fi
-          gh release create "$BUILD_TAG" "${files[@]}" --prerelease --title "OLeaf Mac arm64 build" --notes "Developer build transfer. Configured installers are encrypted; the recipient receives the normal DMG after developer validation."
+          gh release create "$BUILD_TAG" "${files[@]}" --target "$GITHUB_SHA" --prerelease --title "OLeaf Mac arm64 build" --notes "Developer build transfer. Configured installers are encrypted; the recipient receives the normal DMG after developer validation."
       - name: Remove developer-provisioned connection file
         if: always()
         run: rm -f "$RUNNER_TEMP/oleaf-connection.json"

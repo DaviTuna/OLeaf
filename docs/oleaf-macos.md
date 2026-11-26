@@ -4,9 +4,9 @@ O destinatário recebe um DMG contendo `OLeaf.app` e o atalho para Aplicativos. 
 
 ## Estado
 
-A adaptação está no código local. Os testes executados em Windows validam os contratos de áudio, permissões de acesso do renderer, configuração e empacotamento. **Ainda não houve compilação do módulo Swift, execução do aplicativo ou geração de DMG em macOS. Não existe instalador Mac pronto nesta entrega.**
+A versão 0.4.5 arm64 foi compilada em macOS, incluindo o helper Swift, e o DMG foi gerado e verificado. O executável empacotado abriu a interface com um perfil isolado. Foram aprovados 83 testes desktop, 394 testes web (1 ignorado), 26 contratos de release e 8 testes de política do helper. A assinatura ad-hoc e o conteúdo do DMG montado foram verificados. A captura interativa de tela/áudio e o uso em um M5 físico ainda precisam de validação no equipamento do destinatário.
 
-O host atual é Windows. O usuário informou não ter um Mac disponível. A conta GitHub conectada tem somente leitura no repositório de origem. O workflow manual preparado não foi publicado nem executado. Nenhum serviço foi contratado e nenhum crédito pago foi utilizado por esta rotina.
+Fonte pública: [DaviTuna/OLeaf](https://github.com/DaviTuna/OLeaf). Build validado: [GitHub Actions 45891728905](https://github.com/DaviTuna/OLeaf/actions/runs/45891728905), commit `f8a22839597aa4520d49269c0b353474d7951951`. O usuário autorizou a publicação e a compilação gratuita. Foram utilizados runner padrão de repositório público, sem cache ou armazenamento de artefatos do Actions, e uma release para transferência criptografada. Nenhum serviço pago ou assinatura Apple foi contratado.
 
 ## Áudio e compatibilidade
 
@@ -24,7 +24,7 @@ OLEAF_CONNECTION_CONFIG=/caminho/privado/oleaf-connection.json node scripts/pack
 
 A rotina compila Swift com o SDK do Mac, executa os testes de política do helper, compila o renderer, inclui os módulos de áudio, web, fonte e licenças, confere arquitetura arm64, aplica assinatura ad-hoc, verifica o bundle e seu código de inicialização e só então gera/verifica o DMG. Temporários são removidos ao final. O recibo informa quais verificações foram feitas e não declara teste interativo de tela/áudio.
 
-O workflow `.github/workflows/macos.yml` permite executar isso num runner padrão macOS de um repositório público. Configure `OLEAF_CONNECTION_PROFILE` como secret do repositório, nunca em arquivos públicos. O instalador configurado é criptografado com AES-256-GCM antes do upload; `OLEAF_ARTIFACT_PASSWORD` deve ser um secret privado com pelo menos 32 caracteres. Isso impede que o perfil de conexão seja extraído de um artefato público. O desenvolvedor baixa e descriptografa o arquivo antes de enviar o DMG normal ao destinatário. A rotina de descriptografia rejeita alterações no arquivo e não publica uma saída parcial sem autenticação válida. O workflow não publica releases e retém o artefato por um dia. A publicação de fonte e o envio do perfil privado ao ambiente de compilação ainda dependem de autorização.
+O workflow `.github/workflows/macos.yml` executa num runner padrão macOS de um repositório público. Configure `OLEAF_CONNECTION_PROFILE` como secret do repositório, nunca em arquivos públicos. O instalador configurado é criptografado com AES-256-GCM antes do upload; `OLEAF_ARTIFACT_PASSWORD` deve ser um secret privado com pelo menos 32 caracteres. Isso impede que o perfil de conexão seja extraído do arquivo público. O desenvolvedor baixa e descriptografa o pacote antes de enviar o DMG normal ao destinatário. A rotina de descriptografia rejeita alterações no arquivo e não publica uma saída parcial sem autenticação válida. O arquivo criptografado é transferido por uma prerelease, sem cache ou armazenamento de artefatos do Actions. O perfil privado e as senhas não aparecem na fonte pública.
 
 Somente no computador do desenvolvedor, utilizando o arquivo privado de senha:
 
@@ -44,6 +44,6 @@ Em qualquer modalidade, o macOS pede permissão para gravação de tela/áudio e
 
 ## Validação ainda necessária em Mac
 
-Compilar o helper com o SDK Apple; abrir o DMG recebido por download; instalar e abrir o app; confirmar permissões; testar recepção e transmissão Mac/Windows com áudio de janela e monitor; verificar exclusão do áudio de outros apps; encerrar a janela; trocar qualidade durante captura; testar mini player e ativação pelo Dock. Não declarar captura ou instalação verificadas somente com testes em Windows.
+Compilação Swift, arquitetura, assinatura, abertura do executável e integridade do DMG já foram verificadas em macOS. No M5 do destinatário ainda é necessário confirmar as permissões do sistema e testar recepção/transmissão Mac/Windows com áudio de janela e monitor, exclusão de outros apps, encerramento da janela, troca de qualidade durante captura, mini player e ativação pelo Dock. Testes de política e abertura não comprovam captura interativa nem uma transmissão entre computadores físicos.
 
 Referências: [Electron desktopCapturer](https://www.electronjs.org/docs/latest/api/desktop-capturer), [GitHub runners padrão](https://docs.github.com/en/actions/reference/runners/github-hosted-runners), [Apple: abrir aplicativos com segurança](https://support.apple.com/en-gb/102445).

@@ -9,13 +9,14 @@ Approaches considered: a native Mac build is preferred; standard public GitHub A
 ## Tasks
 
 - [x] Add a macOS audio route adapter using the existing bounded PCM transport. Select the owning application from the granted window ID. Reject unavailable apps/windows instead of falling back to global audio. Verify route identities, one-use grants, cancellation and PCM lifecycle with desktop tests.
-- [ ] Add a ScreenCaptureKit audio helper built with Apple's SDK on macOS, producing the existing 48 kHz stereo float PCM protocol. Support all/include/exclude/window routes, exclude the current application, stop when the selected window disappears, and surface permission/capture errors.
+- [x] Add a ScreenCaptureKit audio helper built with Apple's SDK on macOS, producing the existing 48 kHz stereo float PCM protocol. Support all/include/exclude/window routes, exclude the current application, stop when the selected window disappears, and surface permission/capture errors.
 - [x] Adapt native window appearance, application menu and Dock activation for macOS. Preserve Windows behavior. Add platform tests.
 - [x] Add a separate arm64 Mac build/package entrypoint using the pinned Electron runtime, privacy strings and entitlements. Include the corresponding source and licenses and optionally provision the same private connection profile as Windows. Never publish connection credentials in source or workflow logs.
 - [x] Add a manual-only, read-only GitHub Actions macOS job with bounded artifact retention. Do not publish source, launch CI or configure secrets without authorization. Clearly distinguish development/ad-hoc builds from Developer ID signed/notarized releases. Configured artifacts are encrypted before public upload.
 - [x] Run desktop and web regression checks and release contract tests locally.
-- [ ] On a Mac runner: compile Swift; verify arm64, signatures and package payload; smoke-test packaged startup. Screen/audio permission and actual Mac/Windows transmission require a real permitted desktop session.
-- [ ] Deliver the actual installer only after a successful Mac build. Record remaining blockers explicitly if no build machine or publishing permission is available; do not label source/configuration as an installer.
+- [x] On a Mac runner: compile Swift; verify arm64, signatures and package payload; smoke-test packaged startup.
+- [ ] Screen/audio permission and actual Mac/Windows transmission still require a permitted desktop session on the recipient's M5. No physical M5 is available in this task.
+- [x] Produce the actual installer after a successful Mac build, download/decrypt it and verify the local DMG. Deliver the ready DMG; no recipient compilation is required.
 
 ## Current build access
 
@@ -27,6 +28,6 @@ A successful Windows unit test run does not prove macOS capture or installation 
 
 ## Verification in the current Windows host
 
-Desktop: 81 tests passed. Web: 392 passed, 1 skipped. Release/encrypted-transfer contracts: 22 passed. Desktop TypeScript check passed. Workflow YAML and entitlement plist parsed successfully. The Mac packager refuses this Windows host with a nonzero exit and explicitly reports that no installer was generated. No DMG was produced or sent to the user.
+Windows preparation checks passed. The final macOS build passed 83 desktop tests, 394 web tests (1 skipped), 26 release/version/transfer contracts and 8 native helper policy tests. The actual arm64 packaged executable opened its UI, codesign verification passed, hdiutil verified the image, and the mounted payload was revalidated. Build: https://github.com/DaviTuna/OLeaf/actions/runs/45891728905 . Installer: OLeaf-0.4.5-macOS-arm64-EXPERIMENTAL.dmg, 148666222 bytes, SHA256 36d59eadf404dd4766e65afee7465755c76e2a0358334963d1bc29b945ae659b. The downloaded/decrypted image's UDIF footer and plist were verified on Windows. It uses ad-hoc signing and is not notarized.
 
-Independent review found and resolved: missing camera entitlement under hardened runtime; configured installer exposure through public artifacts (now AES-256-GCM encrypted); exclusion filters tied to stale process snapshots (now explicit allowlists with refreshed permitted instances). Native compilation, OS permissions and actual audio isolation still need verification on macOS.
+Independent review found and resolved: missing camera entitlement under hardened runtime; configured installer exposure through public artifacts (now AES-256-GCM encrypted); exclusion filters tied to stale process snapshots (now explicit allowlists with refreshed permitted instances). Native compilation is verified; interactive OS permissions and actual audio isolation still need verification on the recipient's Mac.
