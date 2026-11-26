@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 
-const tag = (process.env.GITHUB_REF_NAME ?? process.argv[2] ?? "").replace(/^v/, "");
 const manifests = [
   "package.json",
   "apps/desktop/package.json",
@@ -18,6 +17,9 @@ for (const path of ["desktop-backend/Cargo.toml", "native/audio-router/Cargo.tom
   const cargo = await readFile(new URL(`../${path}`, import.meta.url), "utf8");
   versions.push([path, cargo.match(/^version\s*=\s*"([^"]+)"/m)?.[1]]);
 }
+const releaseRef = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : undefined;
+const requested = process.argv[2] === "--current" ? versions[0][1] : process.argv[2];
+const tag = (releaseRef ?? requested ?? "").replace(/^v/, "");
 const mismatches = versions.filter(([, version]) => !tag || version !== tag);
 if (mismatches.length) {
   console.error(`A tag (${tag || "ausente"}) precisa corresponder a todos os componentes ativos:`);

@@ -36,10 +36,10 @@ jobs:
         with:
           node-version: 22
       - run: pnpm install --frozen-lockfile
-      - run: node scripts/verify-release-version.mjs
+      - run: node scripts/verify-release-version.mjs --current
       - run: pnpm --filter @risk/desktop test --maxWorkers=1 --minWorkers=1
       - run: pnpm --filter @risk/web test --maxWorkers=1 --minWorkers=1
-      - run: node --test scripts/oleaf-mac-release.test.cjs scripts/oleaf-release.test.cjs scripts/mac-build-envelope.test.cjs
+      - run: node --test scripts/oleaf-mac-release.test.cjs scripts/oleaf-release.test.cjs scripts/mac-build-envelope.test.cjs scripts/verify-release-version.test.cjs
       - name: Provision connection profile without exposing it in source or logs
         if: inputs.connection == 'configured'
         env:
