@@ -52,13 +52,18 @@ app.whenReady().then(async()=>{
   fs.writeFileSync(preload,`const {contextBridge,ipcRenderer}=require('electron');contextBridge.exposeInMainWorld('probe',{call:(method,payload)=>ipcRenderer.invoke('probe:direct',method,payload),event:data=>ipcRenderer.invoke('probe:event',data),settings:${JSON.stringify({mode,code,roomId:report.roomId})}});`);
   const vite=require.resolve('vite/package.json',{paths:[path.join(root,'apps/web')]});
   const built=await require(require.resolve('esbuild',{paths:[path.dirname(vite)]})).build({stdin:{contents:`import {InternetGateway} from './apps/web/src/vila-preview/internet-gateway';
+    import {Peer} from './apps/web/node_modules/peerjs/dist/bundler.mjs';
     const bridge={internetInfo:()=>window.probe.call('internetInfo'),connectInternet:p=>window.probe.call('connectInternet',p),resumeLocalRoom:id=>window.probe.call('resumeLocalRoom',id)};
-    const gateway=new InternetGateway(bridge);window.probeGateway=gateway;
+    const traces=[];const trace=(type,extra={})=>{traces.push({type,...extra});if(traces.length>64)traces.shift();};
+    const watch=(dc,direction)=>{trace('data-connection',{direction,kind:dc.metadata?.kind});dc.on('error',e=>trace('data-error',{error:e.type??e.message}));dc.on('open',()=>trace('data-open'));dc.on('close',()=>trace('data-close'));
+      queueMicrotask(()=>{const pc=dc.peerConnection;if(!pc){trace('no-peer-connection');return;}const state=()=>{trace('ice-state',{state:pc.iceConnectionState,connection:pc.connectionState,gathering:pc.iceGatheringState,remoteTypes:[...(pc.remoteDescription?.sdp??'').matchAll(/ typ (host|srflx|prflx|relay)/g)].map(x=>x[1])});};
+      pc.addEventListener('iceconnectionstatechange',state);pc.addEventListener('connectionstatechange',state);pc.addEventListener('icegatheringstatechange',state);pc.addEventListener('icecandidate',e=>{if(e.candidate)trace('local-candidate',{kind:e.candidate.type});});state();});return dc;};
+    const gateway=new InternetGateway(bridge,{createPeer:(id,options)=>{const peer=new Peer(id,options),connect=peer.connect.bind(peer);peer.connect=(...args)=>watch(connect(...args),'out');peer.on('connection',dc=>watch(dc,'in'));peer.on('error',e=>trace('peer-error',{error:e.type}));return peer;}});window.probeGateway=gateway;
     window.probeStats=async()=>{const rows=[];for(const s of gateway.streams.values()){const pc=s.connection.peerConnection;if(!pc)continue;const stats=await pc.getStats();let pair;stats.forEach(r=>{if(r.type==='transport'&&r.selectedCandidatePairId)pair=stats.get(r.selectedCandidatePairId)});if(!pair)stats.forEach(r=>{if(r.type==='candidate-pair'&&r.state==='succeeded'&&r.nominated)pair=r});if(pair)rows.push({local:stats.get(pair.localCandidateId)?.candidateType,remote:stats.get(pair.remoteCandidateId)?.candidateType});}return rows;};
     (async()=>{await gateway.ensureOnline();const {mode,code,roomId}=window.probe.settings;
       if(mode==='host'){await gateway.publishRoom(roomId,code);await window.probe.event({phase:'ready'});}
       else{const route=await gateway.connectInvite(code);await window.probe.event({phase:'joined',route});await window.probe.event({phase:'passed',stats:await window.probeStats()});}
-    })().catch(e=>window.probe.event({phase:'failed',error:e.message}));`,resolveDir:root,loader:'ts'},bundle:true,platform:'browser',write:false,format:'iife',logLevel:'silent'});
+    })().catch(e=>window.probe.event({phase:'failed',error:e.message,networkTrace:traces}));`,resolveDir:root,loader:'ts'},bundle:true,platform:'browser',write:false,format:'iife',logLevel:'silent'});
   const js=built.outputFiles[0].contents;
   web=http.createServer((req,res)=>{if(req.url==='/probe.js')res.writeHead(200,{'Content-Type':'text/javascript'}).end(js);else res.writeHead(200,{'Content-Type':'text/html','Content-Security-Policy':"default-src 'self';script-src 'self';connect-src 'self' ws://127.0.0.1:* https://0.peerjs.com wss://0.peerjs.com"}).end('<!doctype html><script src="/probe.js"></script>');});
   web.listen(0,'127.0.0.1');await once(web,'listening');
@@ -67,7 +72,7 @@ app.whenReady().then(async()=>{
   ipcMain.handle('probe:direct',(event,method,payload)=>{authorized(event);if(!['internetInfo','connectInternet','resumeLocalRoom'].includes(method))throw Error('Invalid method');return runtime[method](payload);});
   ipcMain.handle('probe:event',async(event,data)=>{
     authorized(event);
-    if(data.phase==='failed'){record({phase:'failed',error:String(data.error).slice(0,500)});void cleanup(1);return;}
+    if(data.phase==='failed'){record({phase:'failed',error:String(data.error).slice(0,500),networkTrace:data.networkTrace});void cleanup(1);return;}
     if(data.phase==='ready'){record({phase:'ready',code});return;}
     if(data.phase==='joined'){
       visitor=await hello(data.route.config,'WAN guest '+nonce.slice(0,8),data.route.resumeProof);
