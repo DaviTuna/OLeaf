@@ -59,4 +59,15 @@ jobs:
           version="$(node -p 'require("./package.json").version')"
           receipt=apps/desktop/release/oleaf-mac-release.json
           installer="apps/desktop/release/OLeaf-${version}-macOS-arm64-EXPERIMENTAL.dmg"
-          gh release create "$BUILD_TAG" "$receipt" "$installer" --target "$GITHUB_SHA" --prerelease --title "OLeaf Mac arm64 build" --notes "Direct OLeaf installer for Apple Silicon. Ad-hoc signed, without Apple notarization."
+          gh release create "$BUILD_TAG" --target "$GITHUB_SHA" --prerelease --title "OLeaf Mac arm64 build" --notes "Direct OLeaf installer for Apple Silicon. Ad-hoc signed, without Apple notarization."
+          for asset in "$receipt" "$installer"; do
+            uploaded=false
+            for attempt in 1 2 3; do
+              if gh release upload "$BUILD_TAG" "$asset" --clobber; then
+                uploaded=true
+                break
+              fi
+              sleep "$((attempt * 3))"
+            done
+            test "$uploaded" = true
+          done
