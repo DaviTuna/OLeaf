@@ -40,3 +40,5 @@ These notices and the complete third-party license texts are distributed with pa
 - Full license text: `LICENSES/PeerJS-MIT.txt`
 - Upstream: https://github.com/peers/peerjs
 - OLeaf overrides the library ICE defaults with STUN-only configuration; no TURN credentials are configured.
+
+Its bundled dependencies retain their licenses: `@msgpack/msgpack` 2.8.0 (ISC), `eventemitter3` 4.0.7 (MIT), `peerjs-js-binarypack` 2.1.0 (MIT), `webrtc-adapter` 9.0.6 (BSD-3-Clause), and `sdp` 3.2.3 (MIT). Their complete texts are included under `LICENSES/` with matching package names.

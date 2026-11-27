@@ -43,7 +43,7 @@ app.whenReady().then(async()=>{
     owner.socket.on('message',raw=>{
       const frame=JSON.parse(raw);if(frame.event!=='snapshot'||verifying)return;
       const room=frame.data?.rooms?.find(r=>r.id===report.roomId);
-      if(!room?.members?.some(m=>m.name==='WAN guest '+nonce.slice(0,8)))return;
+      if(!room?.members?.some(m=>m.name==='WAN verified '+nonce.slice(0,8)))return;
       verifying=true;
       void(async()=>{const stats=checkStats(await window.webContents.executeJavaScript('window.probeStats()'));record({phase:'passed',nativeTLS:true,directCandidatePairs:stats,finishedAt:new Date().toISOString()});setTimeout(()=>void cleanup(0),3000);})().catch(error=>{record({phase:'failed',error:error.message});void cleanup(1);});
     });
@@ -72,7 +72,12 @@ app.whenReady().then(async()=>{
     if(data.phase==='joined'){
       visitor=await hello(data.route.config,'WAN guest '+nonce.slice(0,8),data.route.resumeProof);
       const joined=await visitor.request('join',{code});assert.equal(joined.id,data.route.roomId);await visitor.request('ping');
-      record({phase:'joined',nativeTLS:true,roomId:joined.id});return;
+      const firstIdentity=visitor.welcome.identity.id;
+      const saved=await runtime.connectInternet({code,roomId:joined.id});assert.ok(saved.resumeProof,'Missing durable return proof');
+      const previous=visitor;visitor=await hello(saved.config,'WAN returning '+nonce.slice(0,8),saved.resumeProof);previous.socket.terminate();
+      assert.equal(visitor.welcome.identity.id,firstIdentity);assert.equal((await visitor.request('join',{code})).id,joined.id);await visitor.request('ping');
+      await visitor.request('name',{name:'WAN verified '+nonce.slice(0,8)});
+      record({phase:'joined',nativeTLS:true,durableReturn:true,roomId:joined.id});return;
     }
     if(data.phase==='passed'){const stats=checkStats(data.stats);record({phase:'passed',nativeTLS:true,directCandidatePairs:stats,finishedAt:new Date().toISOString()});setTimeout(()=>void cleanup(0),1500);}
   });

@@ -143,8 +143,68 @@ describe('internet room admission', () => {
       expect(bridge.makeInvite).not.toHaveBeenCalled();
     } finally {direct.close(); start.mockRestore(); publish.mockRestore();}
   });
+  it('reopens an explicit LAN invitation after a short-code preview loses its transport',async()=>{
+    const local=fake('local'),remote=peer(79),lanConfig={...remote.result.config,accessKey:'pinned-lan'},lan=fake('member',lanConfig);
+    lan.emit({rooms:[remote.record]});
+    const start=vi.spyOn(InternetGateway.prototype,'start').mockImplementation(()=>{});
+    const ready=vi.spyOn(InternetGateway.prototype,'ensureOnline').mockResolvedValue(undefined);
+    const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(async()=>({...remote.result,config:lanConfig})),
+      internetInfo:vi.fn(),connectInternet:vi.fn(async()=>remote.result),resumeLocalRoom:vi.fn()};
+    const direct=new DirectClient(config,{bridge,createClient:c=>c===lanConfig?lan.client:c===remote.result.config?remote.client:local.client});
+    try{
+      await direct.connect();await direct.request('lookup',{code:remote.record.code});
+      remote.emit({status:'reconnecting',joinedRoomIds:[]});
+      await direct.request('lookup',{code:remote.invite});
+      expect(bridge.connectInvite).toHaveBeenCalledExactlyOnceWith(remote.invite);
+      expect(lan.client.connect).toHaveBeenCalledOnce();
+      expect(remote.client.reconnect).not.toHaveBeenCalled();
+    }finally{direct.close();start.mockRestore();ready.mockRestore();}
+  });
 });
 describe('native durable rooms',()=>{
+ it('shares the completed recovery with concurrent manual lookup and join',async()=>{
+   const first=peer(81,'saved'),replacement=peer(82,'saved'),local=fake('local');
+   first.emit({joinedRoomIds:[first.id]});
+   const discovery=gate<typeof replacement.result>(),join=gate<void>(),joining=gate<void>();
+   const resume=vi.fn().mockResolvedValueOnce(first.result).mockImplementation(()=>discovery.promise);
+   const create=vi.fn((c:PilotConfig)=>c===config?local.client:c===first.result.config?first.client:replacement.client);
+   const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),listSavedRooms:vi.fn(async()=>[first.record]),resumeSavedRoom:resume};
+   const direct=new DirectClient(config,{bridge,createClient:create});
+   vi.mocked(replacement.client.request).mockImplementation(async op=>{
+     if(op==='join'){joining.resolve();await join.promise;replacement.emit({joinedRoomIds:[first.id]});}
+     return replacement.record;
+   });
+   try{
+     await direct.connect();await direct.request('join',{code:first.record.code});
+     first.emit({status:'reconnecting',joinedRoomIds:[]});
+     const completed=vi.fn();
+     const manual=Promise.allSettled(['lookup','join'].map(op=>direct.request(op,{code:first.record.code}).then(completed)));
+     discovery.resolve(replacement.result);await joining.promise;await new Promise(resolve=>setTimeout(resolve,0));
+     const early=completed.mock.calls.length;
+     join.resolve();const results=await manual;
+     expect(early).toBe(0);expect(results.every(r=>r.status==='fulfilled')).toBe(true);
+     expect(resume).toHaveBeenCalledTimes(2);expect(create).toHaveBeenCalledTimes(3);
+     expect(replacement.client.connect).toHaveBeenCalledOnce();
+     expect(vi.mocked(replacement.client.request).mock.calls.filter(([op])=>op==='join')).toHaveLength(1);
+     expect(replacement.client.close).not.toHaveBeenCalled();expect(direct.getSnapshot().joinedRoomIds).toContain(first.id);
+   }finally{join.resolve();direct.close();}
+ });
+ it('keeps a frozen room retryable after the replacement join fails',async()=>{
+   const first=peer(83,'saved'),failed=peer(84,'saved'),retry=peer(85,'saved'),local=fake('local');
+   first.emit({joinedRoomIds:[first.id]});retry.emit({joinedRoomIds:[first.id]});
+   vi.mocked(failed.client.request).mockImplementation(async op=>{if(op==='join')throw Error('Falha no reingresso');return failed.record;});
+   const resume=vi.fn().mockResolvedValueOnce(first.result).mockResolvedValueOnce(failed.result).mockResolvedValueOnce(retry.result);
+   const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),listSavedRooms:vi.fn(async()=>[first.record]),resumeSavedRoom:resume};
+   const direct=new DirectClient(config,{bridge,createClient:c=>[first,failed,retry].find(p=>p.result.config===c)?.client??local.client});
+   try{
+     await direct.connect();await direct.request('join',{code:first.record.code});first.emit({status:'error',joinedRoomIds:[]});
+     await direct.recoverRoom(first.id);
+     expect(direct.getSnapshot().rooms.find(r=>r.id===first.id)?.connectionError).toContain('Falha no reingresso');
+     expect(failed.client.close).toHaveBeenCalledOnce();expect(direct.getSnapshot().joinedRoomIds).toContain(first.id);
+     await direct.recoverRoom(first.id);expect(resume).toHaveBeenCalledTimes(3);
+     expect(direct.getSnapshot().rooms.find(r=>r.id===first.id)?.selfId).toBe(retry.client.identity.id);
+   }finally{direct.close();}
+ });
  it('shows an offline saved room and resumes an owner card by ID when its visible code differs',async()=>{
    const local=fake('owner'),remote=peer(70,'saved-room'),record=room('saved-room','owner');
    local.emit({rooms:[record]});remote.emit({rooms:[record],joinedRoomIds:[record.id]});

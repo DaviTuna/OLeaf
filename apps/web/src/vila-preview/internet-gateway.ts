@@ -242,6 +242,7 @@ export class InternetGateway {
       host: '0.peerjs.com', port: 443, secure: true, config: { iceServers: STUN_ONLY_ICE_SERVERS },
     });
     slot.peer = peer;
+    peer.on('call', call => call.close());
     const ownsPeer = () => !this.closed && slot.peer === peer;
     peer.on('open', () => {
       if (!ownsPeer()) return;

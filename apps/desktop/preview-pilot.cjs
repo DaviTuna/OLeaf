@@ -3902,7 +3902,10 @@ var require_room_authority = __commonJS({
         return false;
       }
     }
-    module2.exports = { canonical, seal, valid, createKey, memberKey, memberPublic };
+    function validRendezvous(value, { nonce, fingerprint, roomId, code }, members) {
+      return value?.action === "rendezvous" && value.nonce === nonce && value.fingerprint === fingerprint && value.roomId === roomId && value.code === code && Number.isSafeInteger(value.at) && Math.abs(Date.now() - value.at) <= 5 * 6e4 && members.some((member) => member.publicKey && member.publicKey === value.publicKey) && valid(value, value.publicKey);
+    }
+    module2.exports = { canonical, seal, valid, validRendezvous, createKey, memberKey, memberPublic };
   }
 });
 
@@ -5051,6 +5054,12 @@ Content-Length: 0\r
     },
     replicaAssets,
     validGrant,
+    // Internal native rendezvous: never exposed as an owner API or global key.
+    roomGrant(roomId, code) {
+      const room = rooms.get(roomId);
+      if (!directMode || !room || room.delegated || room.fields.code !== code) return;
+      return issueGrant(roomId, code);
+    },
     allowsReplica(state, self) {
       const local = rooms.get(state.roomId);
       if (!local) return true;

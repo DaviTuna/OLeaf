@@ -84,6 +84,7 @@ export class DirectClient implements PilotClientPort {
   private pendingLocalRooms=new Set<string>();
   private closed=false;
   private opening=new Map<string,Promise<Entry>>();
+  private savedAdmissions=new Map<string,Promise<Entry>>();
   private admission=Promise.resolve();
   private saved:string[]=[];
   private create:(config:PilotConfig)=>PilotClientPort;
@@ -243,7 +244,7 @@ export class DirectClient implements PilotClientPort {
     try{this.storage?.setItem(savedKey,JSON.stringify(this.saved));}catch{/* connection works in memory */}
   }
   private open(text:string):Promise<Entry>{
-    const found=this.entries.find(e=>!e.dormant&&(e.invitation===text||(this.internet&&e.code===text&&e.client.getSnapshot().status==='connected')));if(found)return Promise.resolve(found);
+    const found=this.entries.find(e=>!e.dormant&&e.client.getSnapshot().status==='connected'&&(e.invitation===text||(this.internet&&e.code===text)));if(found)return Promise.resolve(found);
     if(this.opening.has(text))return this.opening.get(text)!;
     if(text.length>8192||(!text.startsWith('OLEAF1.')&&!this.internet))return Promise.reject(new RoomError('INVALID_CODE','Cole o convite completo OLEAF1 enviado pelo anfitrião.'));
     if(this.opening.size>=maxConnections)return Promise.reject(new RoomError('BUSY','Aguarde as conexões atuais.'));
@@ -266,12 +267,14 @@ export class DirectClient implements PilotClientPort {
     if(entry.dormant||this.owners.get(id)!==entry)
       throw new RoomError('NOT_FOUND','Esta sala está desconectada. Abra o convite novamente.');
   }
-  private async admit(text:string,redirects=0,expectedRoomId?:string,savedResult?:DirectRoute):Promise<Entry>{
+  private async admit(text:string,redirects=0,expectedRoomId?:string,savedResult?:DirectRoute,recovering?:Entry):Promise<Entry>{
     this.assertOpen();
     const result=savedResult??(this.internet&&!text.startsWith('OLEAF1.')
       ?await this.internet.connectInvite(text)
       :await this.options.bridge.connectInvite(text));
     let client:PilotClientPort|undefined;
+    const signal=recovering?.migrationAbort?.signal;
+    const cancel=()=>client?.close();
     try{
       this.assertOpen();
       const {roomId,code,invitation}=result;
@@ -279,13 +282,20 @@ export class DirectClient implements PilotClientPort {
       const fingerprint=/^oleaf\.direct\.([a-f0-9]{64})\./.exec(result.config.profileScope??'')?.[1];
       if(!fingerprint)throw new RoomError('PROTOCOL','Identidade de conexão inválida.');
       const existing=savedResult?this.owners.get(roomId):this.previousOwner(roomId,fingerprint,invitation);
-      if(existing&&!savedResult&&!existing.dormant&&existing.client.config.profileScope===result.config.profileScope){
+      if(recovering){
+        this.assertCurrent(recovering,roomId);
+        signal?.throwIfAborted();
+        // Stop the old Pilot's timer before starting a second hello with this membership.
+        recovering.unsub();recovering.unsignal();recovering.unsuccession?.();recovering.client.close();
+      }
+      if(existing&&!savedResult&&!existing.dormant&&existing.client.config.profileScope===result.config.profileScope&&existing.client.config.accessKey===result.config.accessKey){
         if(existing.client.getSnapshot().status!=='connected')await existing.client.reconnect();
         this.assertCurrent(existing,roomId);
         existing.invitation=invitation;existing.code=code;
         this.merge();return existing;
       }
       client=this.create(result.config);
+      signal?.addEventListener('abort',cancel,{once:true});
       if(result.resumeProof)client.resumeSession?.(result.resumeProof,true);
       else if(existing&&this.succession.authorized(roomId,fingerprint,invitation)){
         const proof=this.succession.proof(roomId);if(proof)client.resumeSession?.(proof);
@@ -294,6 +304,14 @@ export class DirectClient implements PilotClientPort {
       this.assertOpen();
       const lookedUp=client.readRoom(await client.request('lookup',{code}));
       if(lookedUp.id!==roomId)throw new RoomError('PROTOCOL','O anfitrião respondeu com outra sala.');
+      if(recovering){
+        this.assertCurrent(recovering,roomId);
+        const joined=client.readRoom(await client.request('join',{code}));
+        if(joined.id!==roomId)throw new RoomError('PROTOCOL','A sala respondeu com outra identidade.');
+        if(signal)await this.waitJoined(client,roomId,signal);
+        this.assertCurrent(recovering,roomId);
+        signal?.removeEventListener('abort',cancel);
+      }
       this.assertOpen();
       const previous=savedResult?this.owners.get(roomId):this.previousOwner(roomId,fingerprint,invitation);
       const live=this.entries.filter(e=>e!==this.local&&e!==previous&&!e.dormant);
@@ -304,7 +322,7 @@ export class DirectClient implements PilotClientPort {
       }
       if(previous===this.local)this.delegatedLocal.add(roomId);
       else if(previous){this.pause(previous);this.entries=this.entries.filter(e=>e!==previous);}
-      const entry=this.attach(client,{invitation,roomId,code,fingerprint});
+      const entry=this.attach(client,{invitation,roomId,code,fingerprint,...(recovering?{membership:'joined' as const}:{})});
       while(this.entries.length>40){
         const stale=this.entries.find(e=>e!==this.local&&e.dormant);
         if(!stale)break;
@@ -313,10 +331,10 @@ export class DirectClient implements PilotClientPort {
       this.merge();return entry;
     }catch(error){
       client?.close();this.release(result.config);
-      if(error instanceof RoomError&&error.code==='ROOM_MOVED'&&error.redirectInvitation&&redirects<4)
+      if(!recovering&&error instanceof RoomError&&error.code==='ROOM_MOVED'&&error.redirectInvitation&&redirects<4)
         return this.admit(error.redirectInvitation,redirects+1,result.roomId);
       throw error;
-    }
+    }finally{signal?.removeEventListener('abort',cancel);}
   }
   private forRoom(id:unknown){
     const entry=typeof id==='string'?this.owners.get(id):undefined;
@@ -343,13 +361,21 @@ export class DirectClient implements PilotClientPort {
       const intent:FocusIntent={};
       if(op==='join')this.focusIntent=intent;
       const visible=this.state.rooms.find(room=>room.code===code),cached=[...this.cached.values()].find(room=>room.code===code||room.id===visible?.id);
-      const current=visible&&this.owners.get(visible.id);
+      const roomId=visible?.id??cached?.id;
+      const current=roomId?this.owners.get(roomId):undefined;
       let entry:Entry|undefined;
-      if(current&&!current.dormant&&current.client.getSnapshot().joinedRoomIds.includes(visible!.id))entry=current;
+      let recovered=false;
+      intent.roomId=roomId;
+      if(current?.roomId&&!current.dormant&&(current.migration||current.frozen)){
+        const id=current.roomId;
+        await this.recoverRoom(id);
+        entry=this.forRoom(id);this.assertCurrent(entry,id);
+        if(entry.frozen)throw new RoomError('DIRECT_CONNECTION',entry.migrationError??'Não foi possível retomar a sala.');
+        recovered=entry.client.getSnapshot().joinedRoomIds.includes(id);
+      }else if(current&&roomId&&!current.dormant&&current.client.getSnapshot().joinedRoomIds.includes(roomId))entry=current;
       else if(this.internet&&current&&current!==this.local&&!current.dormant&&!current.migration&&current.client.getSnapshot().status==='connected')entry=current;
       else if(cached&&this.canResume){
-        const saved=await this.resumeSavedRoom(cached.id);
-        entry=await this.admit(saved.invitation,0,cached.id,saved);
+        entry=await this.savedEntry(cached.id);
       }else if(code.startsWith('OLEAF1.'))entry=await this.open(code);
       else {
         entry=this.entries.find(e=>!e.dormant&&this.scopedRooms(e).some(r=>r.code===code&&this.owners.get(r.id)===e&&(!this.internet||e===this.local||e.client.getSnapshot().status==='connected')));
@@ -360,7 +386,7 @@ export class DirectClient implements PilotClientPort {
       intent.entry=entry;intent.roomId=entry.roomId;
       entry.requests++;
       try{
-        const room=entry.client.readRoom(await entry.client.request(op,{...value,code:entry.code??code}));
+        const room=entry.client.readRoom(await entry.client.request(recovered&&op==='join'?'lookup':op,{...value,code:entry.code??code}));
         if(entry.roomId&&room.id!==entry.roomId)throw new RoomError('PROTOCOL','O anfitrião respondeu com outra sala.');
         this.assertCurrent(entry,room.id);
         if(op==='join'){
@@ -444,19 +470,22 @@ export class DirectClient implements PilotClientPort {
     const code=this.owners.get(roomId)?.code??this.cached.get(roomId)?.code??this.state.rooms.find(room=>room.id===roomId)?.code??'';
     try{return await this.internet.resumeSavedRoom(roomId,shortRoomCode(code));}catch(error){throw directError(error);}
   }
-  private async resumeDurable(entry:Entry,roomId:string){
-    const result=await this.resumeSavedRoom(roomId);if(this.closed||entry.dormant){this.release(result.config);return;}
-    const next=await this.admit(result.invitation,0,roomId,result);
-    const room=next.client.readRoom(await next.client.request('join',{code:result.code}));
-    if(room.id!==roomId)throw new RoomError('PROTOCOL','A sala respondeu com outra identidade.');
-    next.membership='joined';this.active=roomId;this.merge();
+  private savedEntry(roomId:string,recovering?:Entry){
+    const pending=this.savedAdmissions.get(roomId);
+    if(pending)return pending;
+    const task=this.resumeSavedRoom(roomId).then(result=>{
+      if(this.closed||recovering?.dormant){this.release(result.config);throw new RoomError('CLOSED','Retomada cancelada.');}
+      return this.admit(result.invitation,0,roomId,result,recovering);
+    }).finally(()=>this.savedAdmissions.delete(roomId));
+    this.savedAdmissions.set(roomId,task);return task;
   }
   recoverRoom=(roomId:string):Promise<void>=>{
     const entry=this.owners.get(roomId),plan=this.succession.plan(roomId);
     if(entry?.migration)return entry.migration;
     if(this.canResume&&(this.internet||!plan)&&entry&&entry!==this.local&&!entry.dormant&&entry.membership){
-      entry.frozen=this.state.rooms.find(room=>room.id===roomId);entry.migrationError=undefined;
-      const migration=this.resumeDurable(entry,roomId).catch(error=>{entry.migrationError=error instanceof Error?error.message:'Não foi possível retomar a sala.';void this.refreshSaved().catch(()=>{});}).finally(()=>{entry.migration=undefined;this.merge();});
+      entry.frozen??=this.state.rooms.find(room=>room.id===roomId);entry.migrationError=undefined;
+      entry.migrationAbort=new AbortController();
+      const migration=this.savedEntry(roomId,entry).then(()=>{}).catch(error=>{entry.migrationError=error instanceof Error?error.message:'Não foi possível retomar a sala.';void this.refreshSaved().catch(()=>{});}).finally(()=>{entry.migration=undefined;this.merge();});
       entry.migration=migration;return migration;
     }
     if(!entry||entry===this.local||entry.dormant||!plan||!this.options.bridge.activateSuccession||!entry.membership)return Promise.resolve();
@@ -465,7 +494,7 @@ export class DirectClient implements PilotClientPort {
     const abort=new AbortController();entry.migrationAbort=abort;entry.frozen=room;entry.migrationError=undefined;
     entry.unsub();entry.unsignal();entry.unsuccession?.();entry.client.close();this.release(entry.client.config,entry);
     const migration=Promise.resolve().then(()=>this.transfer(entry,plan,abort.signal)).catch(async error=>{
-      if(this.canResume&&!abort.signal.aborted&&!this.closed){try{await this.resumeDurable(entry,roomId);return;}catch(failure){entry.migrationError=failure instanceof Error?failure.message:'Não foi possível retomar a sala.';return;}}
+      if(this.canResume&&!abort.signal.aborted&&!this.closed){try{await this.savedEntry(roomId,entry);return;}catch(failure){entry.migrationError=failure instanceof Error?failure.message:'Não foi possível retomar a sala.';return;}}
       if(!abort.signal.aborted&&!this.closed)entry.migrationError=error instanceof Error?error.message:'Não foi possível transferir a coordenação.';
     }).finally(()=>{if(entry.migration===migration){entry.migration=undefined;this.merge();}});
     entry.migration=migration;this.merge();return migration;

@@ -3902,7 +3902,10 @@ var require_room_authority = __commonJS({
         return false;
       }
     }
-    module2.exports = { canonical, seal, valid, createKey, memberKey, memberPublic };
+    function validRendezvous(value, { nonce, fingerprint, roomId, code }, members) {
+      return value?.action === "rendezvous" && value.nonce === nonce && value.fingerprint === fingerprint && value.roomId === roomId && value.code === code && Number.isSafeInteger(value.at) && Math.abs(Date.now() - value.at) <= 5 * 6e4 && members.some((member) => member.publicKey && member.publicKey === value.publicKey) && valid(value, value.publicKey);
+    }
+    module2.exports = { canonical, seal, valid, validRendezvous, createKey, memberKey, memberPublic };
   }
 });
 
@@ -5054,6 +5057,12 @@ Content-Length: 0\r
         },
         replicaAssets,
         validGrant,
+        // Internal native rendezvous: never exposed as an owner API or global key.
+        roomGrant(roomId, code) {
+          const room = rooms.get(roomId);
+          if (!directMode || !room || room.delegated || room.fields.code !== code) return;
+          return issueGrant(roomId, code);
+        },
         allowsReplica(state, self) {
           const local = rooms.get(state.roomId);
           if (!local) return true;
@@ -5186,6 +5195,208 @@ var require_direct_identity = __commonJS({
   }
 });
 
+// pilot/peer-tunnel.cjs
+var require_peer_tunnel = __commonJS({
+  "pilot/peer-tunnel.cjs"(exports2, module2) {
+    "use strict";
+    var http2 = require("node:http");
+    var { Duplex } = require("node:stream");
+    var { randomBytes: randomBytes2, timingSafeEqual: timingSafeEqual2 } = require("node:crypto");
+    var { once: once2 } = require("node:events");
+    var { WebSocket: WebSocket2, WebSocketServer: WebSocketServer2 } = require_ws();
+    var limit = 2 * 1024 * 1024;
+    var chunkSize = 32 * 1024;
+    var validId = (id) => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
+    function metadata(value) {
+      if (!value || value.v !== 1) return;
+      if (value.kind === "identity") return { v: 1, kind: "identity" };
+      if (value.kind === "room" && typeof value.code === "string" && /^[A-HJ-NP-Z2-9]{8}$/.test(value.code)) return { v: 1, kind: "room", code: value.code };
+    }
+    function failure(reason) {
+      return Object.assign(new Error(reason === "peer-unavailable" ? "[peer-unavailable] Ningu\xE9m est\xE1 dispon\xEDvel nesse c\xF3digo." : "O encontro P2P n\xE3o ficou dispon\xEDvel. Tente novamente."), { code: reason === "peer-unavailable" ? "PEER_UNAVAILABLE" : reason === "timeout" ? "PEER_TIMEOUT" : "PEER_NETWORK" });
+    }
+    function createPeerTunnel2({ accept }) {
+      const key = randomBytes2(32).toString("base64url"), streams = /* @__PURE__ */ new Map();
+      let browser, starting, server, wss, stopped = false;
+      function send2(frame) {
+        if (!browser || browser.readyState !== WebSocket2.OPEN || browser.bufferedAmount > limit) return false;
+        browser.send(JSON.stringify(frame));
+        return true;
+      }
+      function closeStream(id, error, notify = true) {
+        const entry = streams.get(id);
+        if (!entry) return;
+        streams.delete(id);
+        clearTimeout(entry.timer);
+        clearTimeout(entry.idle);
+        entry.cleanup?.();
+        if (notify) send2({ op: "end", id });
+        entry.reject?.(error ?? failure("network"));
+        entry.socket.destroy(error);
+      }
+      function add(id, ready) {
+        if (streams.size >= 64 || streams.has(id)) throw failure("network");
+        const socket = new Duplex({
+          highWaterMark: 64 * 1024,
+          allowHalfOpen: false,
+          read() {
+          },
+          write(data, _encoding, callback) {
+            const item = streams.get(id);
+            if (!item?.ready || socket.writableLength > limit) return callback(failure("network"));
+            item.idle?.refresh();
+            for (let offset = 0; offset < data.length; offset += chunkSize) if (!send2({ op: "data", id, data: data.subarray(offset, offset + chunkSize).toString("base64") })) return callback(failure("network"));
+            callback();
+          },
+          final(callback) {
+            send2({ op: "end", id });
+            callback();
+          },
+          destroy(error, callback) {
+            const entry2 = streams.get(id);
+            if (entry2) {
+              streams.delete(id);
+              clearTimeout(entry2.timer);
+              clearTimeout(entry2.idle);
+              entry2.cleanup?.();
+              entry2.reject?.(error ?? failure("network"));
+              send2({ op: "end", id });
+            }
+            callback(error);
+          }
+        });
+        socket.on("error", () => {
+        });
+        const entry = { socket, ready };
+        entry.idle = setTimeout(() => closeStream(id, failure("timeout")), 6e4);
+        entry.idle.unref();
+        streams.set(id, entry);
+        return entry;
+      }
+      function disconnect() {
+        browser = void 0;
+        for (const id of [...streams.keys()]) closeStream(id, failure("network"), false);
+      }
+      function attach(ws) {
+        ws.on("error", () => {
+        });
+        let authenticated = false;
+        const authTimer = setTimeout(() => ws.terminate(), 3e3);
+        ws.on("message", (raw, binary) => {
+          try {
+            if (binary) throw Error();
+            const frame = JSON.parse(raw);
+            if (!authenticated) {
+              if (frame.op !== "hello" || typeof frame.key !== "string" || Buffer.byteLength(frame.key) !== Buffer.byteLength(key) || !timingSafeEqual2(Buffer.from(frame.key), Buffer.from(key)) || browser) throw Error();
+              authenticated = true;
+              clearTimeout(authTimer);
+              browser = ws;
+              send2({ op: "welcome" });
+              return;
+            }
+            if (!validId(frame.id)) throw Error();
+            if (frame.op === "accept") {
+              const meta = metadata(frame.metadata);
+              if (!meta) throw Error();
+              const entry = add(frame.id, true);
+              if (accept(meta, entry.socket) !== true) {
+                closeStream(frame.id);
+                return;
+              }
+              send2({ op: "ready", id: frame.id });
+              return;
+            }
+            const item = streams.get(frame.id);
+            if (!item) return;
+            item.idle?.refresh();
+            if (frame.op === "ready") {
+              if (!item.ready) {
+                item.ready = true;
+                clearTimeout(item.timer);
+                item.cleanup?.();
+                item.cleanup = void 0;
+                item.resolve?.(item.socket);
+                item.reject = void 0;
+                item.resolve = void 0;
+              }
+              return;
+            }
+            if (frame.op === "end") {
+              closeStream(frame.id, failure(frame.reason), false);
+              return;
+            }
+            if (frame.op !== "data" || !item.ready || typeof frame.data !== "string" || frame.data.length > Math.ceil(chunkSize / 3) * 4 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(frame.data)) throw Error();
+            const data = Buffer.from(frame.data, "base64");
+            const buffered = [...streams.values()].reduce((sum, entry) => sum + entry.socket.readableLength + entry.socket.writableLength, 0);
+            if (data.length > chunkSize || buffered + data.length > limit) {
+              closeStream(frame.id, failure("network"));
+              return;
+            }
+            item.socket.push(data);
+          } catch {
+            ws.terminate();
+          }
+        });
+        ws.once("close", () => {
+          clearTimeout(authTimer);
+          if (browser === ws) disconnect();
+        });
+      }
+      async function info() {
+        if (stopped) throw failure("network");
+        starting ??= (async () => {
+          server = http2.createServer((_req, res) => res.writeHead(404).end());
+          wss = new WebSocketServer2({ noServer: true, maxPayload: 128 * 1024, perMessageDeflate: false });
+          server.on("upgrade", (req, socket, head) => {
+            if (req.url !== "/peer-tunnel" || req.headers.host !== "127.0.0.1:" + server.address().port || req.headers.origin && !/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?$/.test(req.headers.origin) || wss.clients.size >= 2) {
+              socket.destroy();
+              return;
+            }
+            wss.handleUpgrade(req, socket, head, attach);
+          });
+          const ready = once2(server, "listening");
+          server.listen(0, "127.0.0.1");
+          await ready;
+          return { url: "ws://127.0.0.1:" + server.address().port + "/peer-tunnel", key };
+        })();
+        return starting;
+      }
+      async function dial(peerId, rawMetadata, timeout = 12e3, signal) {
+        if (stopped || !browser || !/^(?:oleaf-v1-node-[a-f0-9]{64}|oleaf-v1-room-[A-HJ-NP-Z2-9]{8})$/.test(peerId)) throw failure("network");
+        signal?.throwIfAborted();
+        const meta = metadata(rawMetadata);
+        if (!meta) throw failure("network");
+        const id = randomBytes2(16).toString("hex"), entry = add(id, false);
+        return new Promise((resolve, reject) => {
+          entry.resolve = resolve;
+          entry.reject = reject;
+          entry.timer = setTimeout(() => closeStream(id, failure("timeout")), Math.min(3e4, Math.max(1, timeout)));
+          if (signal) {
+            const abort = () => closeStream(id, signal.reason ?? failure("network"));
+            signal.addEventListener("abort", abort, { once: true });
+            entry.cleanup = () => signal.removeEventListener("abort", abort);
+          }
+          if (!send2({ op: "dial", id, peerId, metadata: meta })) closeStream(id, failure("network"));
+        });
+      }
+      return { info, dial, get active() {
+        return !!browser;
+      }, get size() {
+        return streams.size;
+      }, async close() {
+        stopped = true;
+        browser?.terminate();
+        disconnect();
+        if (starting) await starting;
+        for (const ws of wss?.clients ?? []) ws.terminate();
+        wss?.close();
+        if (server?.listening) await new Promise((resolve) => server.close(resolve));
+      } };
+    }
+    module2.exports = { createPeerTunnel: createPeerTunnel2 };
+  }
+});
+
 // pilot/direct-runtime.cjs
 var http = require("node:http");
 var https = require("node:https");
@@ -5202,6 +5413,7 @@ var { encodeInvite, decodeInvite, getEndpoints, parseAddress } = require_direct_
 var succession = require_succession();
 var authority = require_room_authority();
 var { createPeerStore } = require_peer_store();
+var { createPeerTunnel } = require_peer_tunnel();
 var maxPayload = 128 * 1024;
 var headers = { maxHeaderSize: 8192, requestTimeout: 6e3, headersTimeout: 6e3, connectionsCheckingInterval: 1500 };
 var unavailable = () => new Error("N\xE3o foi poss\xEDvel alcan\xE7ar a sala. Confira se o anfitri\xE3o est\xE1 com o OLeaf aberto e se o endere\xE7o e a porta s\xE3o acess\xEDveis.");
@@ -5265,8 +5477,72 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
   const contactCursors = /* @__PURE__ */ new Map();
   const resumes = /* @__PURE__ */ new Map();
   const seenRequests = /* @__PURE__ */ new Map();
+  const virtualServers = /* @__PURE__ */ new Map();
+  const tunnel = createPeerTunnel({ accept: acceptPeerStream });
+  function servingForCode(code) {
+    const saved = store.entries().find((entry) => entry.state.room.code === code);
+    if (!saved || store.deletion(saved.state.roomId)) return;
+    const source = replicas.get(saved.state.roomId)?.pilot ?? pilot;
+    if (!source.hasRoom(saved.state.roomId)) return;
+    return { saved, source };
+  }
+  function upgradePeer(req, socket, head, scope) {
+    const fields = req.headers, roomId = fields["x-oleaf-room"];
+    if (scope && roomId !== scope) {
+      socket.destroy();
+      return;
+    }
+    const cached = store.get(roomId), proof = fields["x-oleaf-membership"];
+    const authorized = cached && succession.token(proof) && cached.state.members.some((m) => m.tokenHash === succession.hash(proof));
+    const server = replicas.get(roomId)?.pilot ?? (pilot.hasRoom(roomId) ? pilot : authorized ? startReplica(cached) : pilot);
+    server.upgradeGuest(req, socket, head, { roomId, code: fields["x-oleaf-code"], token: fields["x-oleaf-grant"], expiresAt: Number(fields["x-oleaf-expiry"]), membershipProof: proof });
+  }
+  function acceptPeerStream(meta, socket) {
+    if (stopped) return false;
+    const room = meta.kind === "room" ? servingForCode(meta.code) : void 0;
+    if (meta.kind === "room" && !room) return false;
+    const scope = room?.saved.state.roomId, key = scope ?? "identity";
+    let server = virtualServers.get(key);
+    if (!server) {
+      server = https.createServer({ ...headers, key: identity.key, cert: identity.cert, minVersion: "TLSv1.2", handshakeTimeout: 4e3 }, (req, res) => {
+        if (!scope) {
+          peerState(req, res);
+          return;
+        }
+        const current = servingForCode(meta.code);
+        if (req.method !== "GET" || req.url !== "/invite" || !current || current.saved.state.roomId !== scope) {
+          res.writeHead(404, { Connection: "close" }).end();
+          return;
+        }
+        void (async () => {
+          try {
+            const nonce = req.headers["x-oleaf-nonce"];
+            if (typeof nonce !== "string" || !/^[a-f0-9]{32}$/.test(nonce)) throw Error();
+            const grant = current.source.roomGrant(scope, meta.code);
+            if (!grant) throw Error();
+            const bound = await ensureTLSListener();
+            const invitation = encodeInvite({ v: 1, fingerprint: identity.fingerprint, endpoints: getEndpoints({ ...bound, advertisedHosts }), ...grant });
+            const coordinator = authority.seal({ action: "rendezvous", nonce, roomId: scope, code: meta.code, fingerprint: identity.fingerprint, at: Date.now() }, authority.memberKey(current.saved.proof));
+            const body = JSON.stringify({ invitation, authority: current.saved.state.authority, coordinator });
+            res.writeHead(200, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body), Connection: "close" }).end(body);
+          } catch {
+            res.writeHead(403, { Connection: "close" }).end();
+          }
+        })();
+      });
+      server.on("tlsClientError", () => {
+      });
+      server.on("upgrade", (req, stream, head) => upgradePeer(req, stream, head, scope));
+      virtualServers.set(key, server);
+    }
+    track(socket);
+    server.emit("connection", socket);
+    return true;
+  }
   function acceptDeletion(record, origin = false) {
     if (!store.remove(record)) return;
+    virtualServers.get(record.roomId)?.close();
+    virtualServers.delete(record.roomId);
     if (origin) return;
     pilot.forgetRoom(record.roomId);
     standbys.delete(record.roomId);
@@ -5389,7 +5665,8 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
   async function pin(endpoint, fingerprint, timeout, signal) {
     running();
     signal?.throwIfAborted();
-    const socket = tls.connect({ ...endpoint, minVersion: "TLSv1.2", rejectUnauthorized: false });
+    const stream = endpoint.peerId ? await tunnel.dial(endpoint.peerId, { v: 1, kind: "identity" }, timeout, signal) : void 0;
+    const socket = tls.connect({ ...endpoint, ...stream ? { socket: stream } : {}, minVersion: "TLSv1.2", rejectUnauthorized: false });
     track(socket);
     if (signal) {
       const abort = () => socket.destroy();
@@ -5434,20 +5711,23 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       clearTimeout(timer);
     }
   }
-  async function openRemote(invite, signal, membershipProof) {
+  async function openRemote(invite, signal, membershipProof, internetOnly = false) {
     if (invite.fingerprint === identity.fingerprint && tlsListener) {
       const bound = await tlsListener;
       const host2 = bound.host === "::" ? "::1" : bound.host === "0.0.0.0" ? "127.0.0.1" : bound.host;
       invite = { ...invite, endpoints: [{ host: host2, port: bound.port }] };
     }
-    const end = performance.now() + 6500;
-    for (let i = 0; i < invite.endpoints.length; i++) {
+    const internet = tunnel.active && invite.fingerprint !== identity.fingerprint;
+    const remotePeer = invite.fingerprint !== identity.fingerprint;
+    const endpoints = [...internet ? [{ peerId: "oleaf-v1-node-" + invite.fingerprint }] : [], ...internetOnly && remotePeer ? [] : invite.endpoints];
+    const end = performance.now() + (internet ? 18e3 : 6500);
+    for (let i = 0; i < endpoints.length; i++) {
       running();
       signal?.throwIfAborted();
       const remaining = end - performance.now();
       if (remaining <= 0 || !membershipProof && invite.expiresAt <= Date.now()) break;
-      const endpoint = invite.endpoints[i];
-      const timeout = Math.max(1, Math.min(4e3, Math.floor(remaining / (invite.endpoints.length - i))));
+      const endpoint = endpoints[i];
+      const timeout = Math.max(1, Math.min(endpoint.peerId ? 12e3 : 4e3, Math.floor(remaining / (endpoints.length - i))));
       const attemptEnd = performance.now() + timeout;
       let secure, remote;
       try {
@@ -5455,8 +5735,8 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
         signal?.throwIfAborted();
         const handshakeTimeout = Math.ceil(attemptEnd - performance.now());
         if (handshakeTimeout < 1) throw unavailable();
-        const address = isIP(endpoint.host) === 6 ? "[" + endpoint.host + "]" : endpoint.host;
-        remote = new WebSocket("wss://" + address + ":" + endpoint.port + "/signal", {
+        const address = endpoint.peerId ? "oleaf.invalid" : isIP(endpoint.host) === 6 ? "[" + endpoint.host + "]" : endpoint.host;
+        remote = new WebSocket("wss://" + address + ":" + (endpoint.port ?? 443) + "/signal", {
           createConnection: () => secure,
           headers: { ...guestHeaders(invite), ...membershipProof ? { "x-oleaf-membership": membershipProof } : {} },
           handshakeTimeout,
@@ -5473,7 +5753,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
         secure?.destroy();
         signal?.throwIfAborted();
         if (/403/.test(error.message)) throw new Error("O anfitri\xE3o recusou o convite. Pe\xE7a um novo convite.");
-        if (i === invite.endpoints.length - 1 && /identidade TLS/.test(error.message)) throw error;
+        if (i === endpoints.length - 1 && (/identidade TLS/.test(error.message) || error.code?.startsWith("PEER_"))) throw error;
       }
     }
     throw unavailable();
@@ -5539,7 +5819,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
         }
         route.clients.add(client);
         const signal = AbortSignal.any([lifetime.signal, route.lifetime.signal]);
-        const remote = await openRemote(route.invite, signal, route.proof);
+        const remote = await openRemote(route.invite, signal, route.proof, route.internetOnly);
         if (client.readyState !== WebSocket.OPEN || signal.aborted) {
           remote.terminate();
           return;
@@ -5600,7 +5880,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
   }
   function findRoute(invite) {
     for (const [key, route] of routes) {
-      if (route.invite.token === invite.token && route.invite.fingerprint === invite.fingerprint) return key;
+      if (!route.internetOnly && !route.proof && route.invite.token === invite.token && route.invite.fingerprint === invite.fingerprint) return key;
     }
   }
   function disconnectInvite(accessKey) {
@@ -5627,11 +5907,12 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     const invite = decodeInvite(text, { allowExpired: true });
     if (invite.fingerprint === identity.fingerprint) return;
     if (invite.roomId !== (entry?.state.roomId ?? tomb?.record.roomId)) return;
-    for (const endpoint of invite.endpoints) {
+    const endpoints = tunnel.active ? [{ peerId: "oleaf-v1-node-" + invite.fingerprint }, ...invite.endpoints] : invite.endpoints;
+    for (const endpoint of endpoints) {
       if (stopped || Date.now() >= deadline) return;
       let socket;
       try {
-        socket = await pin(endpoint, invite.fingerprint, Math.min(650, Math.max(1, deadline - Date.now())));
+        socket = await pin(endpoint, invite.fingerprint, Math.min(endpoint.peerId ? 3e3 : 650, Math.max(1, deadline - Date.now())));
         const proof = entry?.proof ?? tomb.proof;
         const body = JSON.stringify(authority.seal({ roomId: invite.roomId, target: invite.fingerprint, memberHash: succession.hash(proof), nonce: randomBytes(16).toString("hex"), at: Date.now(), ...tomb ? { deleted: tomb.record } : {} }, authority.memberKey(proof)));
         const response = await new Promise((resolve, reject) => {
@@ -5679,8 +5960,8 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
               }
             }
           });
-          const host2 = isIP(endpoint.host) === 6 ? "[" + endpoint.host + "]" : endpoint.host;
-          socket.write("POST /room-state HTTP/1.1\r\nHost: " + host2 + ":" + endpoint.port + "\r\nContent-Type: application/json\r\nContent-Length: " + Buffer.byteLength(body) + "\r\nConnection: close\r\n\r\n" + body);
+          const host2 = endpoint.peerId ? "oleaf.invalid" : isIP(endpoint.host) === 6 ? "[" + endpoint.host + "]" : endpoint.host;
+          socket.write("POST /room-state HTTP/1.1\r\nHost: " + host2 + ":" + (endpoint.port ?? 443) + "\r\nContent-Type: application/json\r\nContent-Length: " + Buffer.byteLength(body) + "\r\nConnection: close\r\n\r\n" + body);
         });
         if (response.deleted) {
           if (response.deleted.roomId !== invite.roomId) throw Error("Resposta de outra sala.");
@@ -5696,7 +5977,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
           pilot.adoptRoomState(response.state, images);
           replicas.get(invite.roomId)?.pilot.adoptRoomState(response.state, images);
         }
-        response.invitation = encodeInvite({ ...contact, endpoints: [endpoint, ...contact.endpoints.filter((e) => e.host !== endpoint.host || e.port !== endpoint.port)].slice(0, 8) }, { allowExpired: true });
+        if (!endpoint.peerId) response.invitation = encodeInvite({ ...contact, endpoints: [endpoint, ...contact.endpoints.filter((e) => e.host !== endpoint.host || e.port !== endpoint.port)].slice(0, 8) }, { allowExpired: true });
         store.updateContacts(invite.roomId, [response.invitation]);
         return response;
       } catch {
@@ -5726,17 +6007,66 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     if (chosen.invitation === self && !pilot.hasRoom(roomId)) startReplica(current);
     return connect(chosen.invitation, current.proof);
   }
-  async function connect(text, proof) {
+  async function connect(text, proof, internetOnly = false) {
     const invite = decodeInvite(text, { allowExpired: !!proof });
     if (store.deletion(invite.roomId)) throw Error("Esta sala foi exclu\xEDda por quem a criou.");
-    const probe = await openRemote(invite, void 0, proof);
+    const probe = await openRemote(invite, void 0, proof, internetOnly);
     probe.close();
     const bridgePort = await ensureBridge();
     running();
     const accessKey = randomBytes(32).toString("base64url");
     if (routes.size >= 64) throw Error("Limite de conex\xF5es atingido.");
-    routes.set(accessKey, { invite, proof, clients: /* @__PURE__ */ new Set(), checkpoints: /* @__PURE__ */ new Map(), lifetime: new AbortController() });
+    routes.set(accessKey, { invite, proof, internetOnly, clients: /* @__PURE__ */ new Set(), checkpoints: /* @__PURE__ */ new Map(), lifetime: new AbortController() });
     return { config: { signalUrl: "ws://127.0.0.1:" + bridgePort + "/signal", accessKey, direct: true, profileScope: ["oleaf.direct", invite.fingerprint, invite.roomId, succession.hash(invite.token)].join(".") }, roomId: invite.roomId, code: invite.code, invitation: text, ...proof ? { resumeProof: proof } : {} };
+  }
+  async function discoverInternet(code, roomId) {
+    if (typeof code !== "string" || !/^[A-HJ-NP-Z2-9]{8}$/.test(code) || roomId !== void 0 && (typeof roomId !== "string" || roomId.length > 64)) throw Error("C\xF3digo de sala inv\xE1lido.");
+    const stream = await tunnel.dial("oleaf-v1-room-" + code, { v: 1, kind: "room", code }, 15e3);
+    const secure = tls.connect({ socket: stream, rejectUnauthorized: false, minVersion: "TLSv1.2" });
+    track(secure);
+    const timer = setTimeout(() => secure.destroy(unavailable()), 6e3);
+    try {
+      await once(secure, "secureConnect");
+      const fingerprint = createHash("sha256").update(secure.getPeerCertificate().raw).digest("hex");
+      const nonce = randomBytes(16).toString("hex");
+      const response = await new Promise((resolve, reject) => {
+        let raw = Buffer.alloc(0);
+        secure.on("error", reject);
+        secure.on("close", () => reject(unavailable()));
+        secure.on("data", (chunk) => {
+          raw = Buffer.concat([raw, chunk]);
+          if (raw.length > 128 * 1024) {
+            reject(unavailable());
+            secure.destroy();
+            return;
+          }
+          const end = raw.indexOf("\r\n\r\n");
+          if (end < 0) return;
+          const head = raw.subarray(0, end).toString(), length = Number(/content-length:\s*(\d+)/i.exec(head)?.[1]);
+          if (!/^HTTP\/1\.[01] 200 /m.test(head) || !Number.isSafeInteger(length) || length > 64 * 1024) {
+            reject(unavailable());
+            secure.destroy();
+            return;
+          }
+          if (raw.length >= end + 4 + length) try {
+            resolve(JSON.parse(raw.subarray(end + 4, end + 4 + length)));
+          } catch {
+            reject(unavailable());
+          }
+        });
+        secure.write("GET /invite HTTP/1.1\r\nHost: oleaf.invalid\r\nx-oleaf-nonce: " + nonce + "\r\nConnection: close\r\n\r\n");
+      });
+      const invite = decodeInvite(response.invitation), signed = response.authority;
+      if (invite.fingerprint !== fingerprint || invite.code !== code || roomId && invite.roomId !== roomId || signed?.room?.id !== invite.roomId || signed.room.code !== code || !authority.valid(signed, signed.publicKey)) throw Error("O encontro respondeu com outra sala ou identidade inv\xE1lida.");
+      const cached = store.get(invite.roomId);
+      if (store.deletion(invite.roomId)) throw Error("Esta sala foi exclu\xEDda por quem a criou.");
+      if (cached && (!authority.valid(signed, cached.state.authority.publicKey) || signed.room.ownerId !== cached.state.room.ownerId || signed.room.createdAt !== cached.state.room.createdAt)) throw Error("A identidade de quem criou a sala mudou.");
+      if (cached && !authority.validRendezvous(response.coordinator, { nonce, fingerprint, roomId: invite.roomId, code }, cached.state.members)) throw Error("N\xE3o foi poss\xEDvel autenticar o coordenador desta sala.");
+      return { text: response.invitation, proof: cached?.proof };
+    } finally {
+      clearTimeout(timer);
+      secure.destroy();
+    }
   }
   const syncTimer = setInterval(() => {
     if (syncing || stopped) return;
@@ -5761,6 +6091,38 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
   syncTimer.unref();
   if (store.entries().length || store.deletions().length) await ensureTLSListener();
   return {
+    async internetInfo() {
+      const info = await tunnel.info();
+      running();
+      return { ...info, fingerprint: identity.fingerprint, rooms: store.entries().map((entry) => ({ roomId: entry.state.roomId, code: entry.state.room.code, serving: pilot.isServing(entry.state.roomId) || replicas.get(entry.state.roomId)?.pilot.isServing(entry.state.roomId) === true })) };
+    },
+    async connectInternet({ code, roomId } = {}) {
+      running();
+      if (pendingConnections >= 8) throw Error("Aguarde as conex\xF5es em andamento.");
+      pendingConnections++;
+      try {
+        const found = await discoverInternet(code, roomId);
+        return await connect(found.text, found.proof, true);
+      } finally {
+        pendingConnections--;
+      }
+    },
+    async resumeLocalRoom(roomId) {
+      running();
+      if (!store.get(roomId)) throw Error("Esta sala n\xE3o est\xE1 salva ou foi exclu\xEDda.");
+      await ensureTLSListener();
+      running();
+      const entry = store.get(roomId);
+      if (!entry) throw Error("Esta sala n\xE3o est\xE1 salva ou foi exclu\xEDda.");
+      const existing = replicas.get(roomId);
+      if (!(existing?.pilot ?? pilot).isServing(roomId)) {
+        if (existing) replicas.delete(roomId);
+        startReplica(entry);
+        standbys.delete(roomId);
+        if (existing) await existing.pilot.close();
+      }
+      return connect(await ownContact(entry), entry.proof);
+    },
     migrateLegacy(proofs) {
       if (store.migrationDone) return null;
       if (!Array.isArray(proofs) || proofs.length > 32 || !proofs.every(succession.token)) throw Error("Credenciais de migra\xE7\xE3o inv\xE1lidas.");
@@ -5918,6 +6280,9 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       stopped = true;
       clearInterval(syncTimer);
       closing ??= (async () => {
+        await tunnel.close();
+        for (const server of virtualServers.values()) server.close();
+        virtualServers.clear();
         for (const socket of sockets) socket.destroy();
         await Promise.allSettled([tlsListener, bridgeListener]);
         const waits = [];

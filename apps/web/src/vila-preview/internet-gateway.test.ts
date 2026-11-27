@@ -123,6 +123,21 @@ describe('native internet gateway', () => {
     socket.receive({ op: 'end', id: streamId });
     expect(connection.close).toHaveBeenCalledOnce();
   });
+  it('closes incoming media on node and room registrations while a data channel stays open', async () => {
+    const {gateway,peers,sockets}=fixture(true);
+    await gateway.publishRoom(roomId,code);
+    const data=new TestConnection(nodeId,roomMetadata);
+    peers.get(roomPeer)!.emit('connection',data);data.establish();
+    const accept=sockets[0]!.frames.at(-1)!;
+    sockets[0]!.receive({op:'ready',id:accept.id});
+    for(const id of [nodeId,roomPeer]){
+      const media={close:vi.fn(),answer:vi.fn()};
+      peers.get(id)!.emit('call',media);
+      expect(media.close).toHaveBeenCalledOnce();expect(media.answer).not.toHaveBeenCalled();
+    }
+    data.emit('data',new Uint8Array([1]));
+    expect(sockets[0]!.frames.at(-1)).toEqual({op:'data',id:accept.id,data:'AQ=='});
+  });
 
   it('buffers incoming bytes until native acceptance and rejects metadata for a different room', async () => {
     const { gateway, peers, sockets } = fixture(true);

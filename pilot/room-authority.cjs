@@ -19,4 +19,11 @@ function valid(value,publicKey) {
     return verify(null,Buffer.from(canonical(payload)),createPublicKey({key:Buffer.from(publicKey,'base64url'),format:'der',type:'spki'}),Buffer.from(signature,'base64url'));
   }catch{return false;}
 }
-module.exports={canonical,seal,valid,createKey,memberKey,memberPublic};
+function validRendezvous(value,{nonce,fingerprint,roomId,code},members){
+  // The one-use nonce and local six-second handshake deadline establish liveness.
+  // Allow ordinary clock differences when checking the peer's signed timestamp.
+  return value?.action==='rendezvous' && value.nonce===nonce && value.fingerprint===fingerprint &&
+    value.roomId===roomId && value.code===code && Number.isSafeInteger(value.at) && Math.abs(Date.now()-value.at)<=5*60_000 &&
+    members.some(member=>member.publicKey && member.publicKey===value.publicKey) && valid(value,value.publicKey);
+}
+module.exports={canonical,seal,valid,validRendezvous,createKey,memberKey,memberPublic};
