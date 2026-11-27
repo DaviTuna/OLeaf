@@ -1,6 +1,6 @@
-# Construção e distribuição do OLeaf 0.5.0 no Windows
+# Construção e distribuição do OLeaf 0.5.1 no Windows
 
-A versão de release fica no package.json da raiz. A interface, o diagnóstico e os pacotes usam esse valor. Os manifestos de workspace e dos binários Rust precisam corresponder a ele. Execute `node scripts/verify-release-version.mjs v0.5.0` para verificar as versões.
+A versão de release fica no package.json da raiz. A interface, o diagnóstico e os pacotes usam esse valor. Os manifestos de workspace e dos binários Rust precisam corresponder a ele. Execute `node scripts/verify-release-version.mjs v0.5.1` para verificar as versões.
 
 `pnpm dev` e `pnpm dev:desktop` constroem a versão OLeaf e abrem `apps/desktop/preview.cjs` com o Electron local. Reinicie o comando após editar os recursos compilados. O perfil de desenvolvimento fica em `.risk/vila-preview/desktop-profile`. Para desenvolver o aplicativo legado com o backend anterior e o Vite na porta 5173, use `pnpm dev:legacy`.
 
@@ -17,7 +17,7 @@ O pipeline executa, em sequência:
 5. Validação recursiva de `preview.cjs`, do JavaScript e CSS referenciados, do worklet PCM e dos ícones. O arquivo `release-manifest.json` dentro do pacote registra os caminhos relativos e SHA-256 dos demais arquivos.
 6. Instalador NSIS OLeaf por usuário. O builder compila com uma cópia temporária dos templates em um caminho curto. A compilação libera essa cópia e o pipeline confirma o executável NSIS novo antes de gravar o recibo. O instalador preserva os dados e deixa a inicialização do aplicativo a cargo do usuário.
 
-O instalador `OLeaf-Setup-0.5.0-x64.exe` e o recibo local ficam em `apps/desktop/release`. O recibo `oleaf-release.json` identifica o modo direto e aponta para a pasta temporária de staging conferida. Seus caminhos locais pertencem à máquina de construção.
+O instalador `OLeaf-Setup-0.5.1-x64.exe` e o recibo local ficam em `apps/desktop/release`. O recibo `oleaf-release.json` identifica o modo direto e aponta para a pasta temporária de staging conferida. Seus caminhos locais pertencem à máquina de construção.
 
 O perfil permanece em `%APPDATA%/VilaConexoes-P2P`. A política padrão do instalador preserva os dados na desinstalação. Para atualizar uma instalação em uso, encerre o aplicativo normalmente pela bandeja antes de executar o instalador. A tarefa de build não encerra aplicativos ou processos existentes.
 

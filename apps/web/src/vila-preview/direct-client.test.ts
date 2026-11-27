@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { DirectClient } from './direct-client';
 import { InternetGateway, STUN_ONLY_ICE_SERVERS } from './internet-gateway';
 import type { PilotClient, PilotConfig, PilotSnapshot, Signal } from './pilot-client';
+import { RemoteRoomService } from './remote-room-service';
 
 const config: PilotConfig = {signalUrl:'ws://127.0.0.1:1234/signal',accessKey:'a'.repeat(32),direct:true};
 function fake(id:string, clientConfig=config) {
@@ -90,6 +91,20 @@ function gate<T>() {
   return {promise,resolve};
 }
 describe('internet room admission', () => {
+  it('lists saved offline rooms with their short code even before a coordinator is available', async () => {
+    const local=fake('local'),record=room('saved','owner');
+    const oldInvite='OLEAF1.'+btoa(JSON.stringify({code:record.code,endpoints:[],expiresAt:Date.now()+1000})).replace(/=+$/,'');
+    const start=vi.spyOn(InternetGateway.prototype,'start').mockImplementation(()=>{});
+    const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),internetInfo:vi.fn(),connectInternet:vi.fn(),resumeLocalRoom:vi.fn(),
+      listSavedRooms:vi.fn(async()=>[{...record,code:oldInvite,members:[],offline:true}])};
+    const direct=new DirectClient(config,{bridge,createClient:()=>local.client});
+    try {
+      const records=await new RemoteRoomService(direct).list();
+      expect(records).toEqual([expect.objectContaining({id:record.id,code:record.code,offline:true,members:[]})]);
+      expect(bridge.connectInternet).not.toHaveBeenCalled();
+    } finally {direct.close(); start.mockRestore();}
+  });
+
   it('admits normalized short codes and applies the native membership proof', async () => {
     const local=fake('local'), remote=peer(78,'internet-room'), resumeSession=vi.fn();
     remote.client.resumeSession=resumeSession;

@@ -4,13 +4,13 @@ O destinatário recebe um DMG contendo `OLeaf.app` e o atalho para Aplicativos. 
 
 ## Distribuição
 
-A versão 0.5.0 usa conexão direta entre Windows e Mac. O instalador experimental recebe o nome `OLeaf-0.5.0-macOS-arm64-EXPERIMENTAL.dmg`. A execução 45891728905 registra a compilação e os testes do instalador 0.4.5. Consulte a execução da versão 0.5.0 e seu recibo para conferir os resultados desta versão. [Fonte pública](https://github.com/DaviTuna/OLeaf) · [Build 0.4.5](https://github.com/DaviTuna/OLeaf/actions/runs/45891728905).
+A versão 0.5.1 usa conexão direta entre Windows e Mac. O instalador experimental recebe o nome `OLeaf-0.5.1-macOS-arm64-EXPERIMENTAL.dmg`. A execução 45891728905 registra a compilação e os testes do instalador 0.4.5. Consulte a execução da versão 0.5.1 e seu recibo para conferir os resultados desta versão. [Fonte pública](https://github.com/DaviTuna/OLeaf) · [Build 0.4.5](https://github.com/DaviTuna/OLeaf/actions/runs/45891728905).
 
 ## Áudio e compatibilidade
 
 O vídeo usa o desktopCapturer do Electron 43.4.0. Um helper nativo ScreenCaptureKit captura áudio e entrega PCM float32 estéreo a 48 kHz pelo transporte já usado no Windows. Uma janela é resolvida por seu CGWindowID e vinculada ao aplicativo proprietário. A seleção de apps usa bundle identifiers do macOS. Falhas de permissão ou ausência da fonte encerram a captura com erro; não há substituição silenciosa por todo o áudio do sistema. O próprio OLeaf é excluído para evitar retorno.
 
-Use a mesma versão do OLeaf nos dois computadores. O pacote usa conexão direta e guarda as salas e preferências no perfil local. Os convites funcionam quando os participantes conseguem alcançar um ao outro pela rede.
+Use a mesma versão do OLeaf nos dois computadores. O pacote guarda salas e preferências localmente e usa encontro público gratuito PeerJS e STUN para negociar P2P. Não há TURN nem relay pago; redes restritivas ainda podem impedir a rota direta. Veja [salas locais e conectividade](oleaf-p2p-internet.md).
 
 ## Geração pelo desenvolvedor
 

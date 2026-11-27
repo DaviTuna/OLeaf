@@ -1,3 +1,5 @@
+> OLeaf 0.5.1: [salas locais, convite curto e encontro gratuito para P2P](docs/oleaf-p2p-internet.md). O conteúdo abaixo também documenta a aplicação Risk original e integrações legadas; não descreve a configuração de produção do OLeaf.
+
 # Risk — comunicação P2P
 
 **Risk** é um aplicativo desktop de comunicação P2P com chamadas de voz e vídeo, compartilhamento de tela, chat, grupos e transferência de arquivos usando WebRTC.

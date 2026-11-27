@@ -20,7 +20,10 @@ async function cleanup(exitCode){
   if(finished)return;finished=true;clearTimeout(deadline);
   owner?.socket.terminate();visitor?.socket.terminate();if(window&&!window.isDestroyed())window.destroy();
   await runtime?.close();if(web?.listening)await new Promise(resolve=>web.close(resolve));
-  fs.rmSync(profile,{recursive:true,force:true});app.exit(exitCode);
+  // Chromium may hold its task-owned profile until process exit on Windows.
+  // The invoking wrapper can remove this exact directory after Electron exits.
+  try{fs.rmSync(profile,{recursive:true,force:true});}catch{record({cleanupPending:profile});}
+  app.exit(exitCode);
 }
 const deadline=setTimeout(()=>{record({phase:'failed',error:'Synthetic WAN probe timed out'});void cleanup(1);},9*60*1000);
 function request(socket){let serial=0;return(op,data={})=>new Promise((resolve,reject)=>{
@@ -42,7 +45,7 @@ app.whenReady().then(async()=>{
       const room=frame.data?.rooms?.find(r=>r.id===report.roomId);
       if(!room?.members?.some(m=>m.name==='WAN guest '+nonce.slice(0,8)))return;
       verifying=true;
-      void(async()=>{const stats=checkStats(await window.webContents.executeJavaScript('window.probeStats()'));record({phase:'passed',nativeTLS:true,directCandidatePairs:stats,finishedAt:new Date().toISOString()});await cleanup(0);})().catch(error=>{record({phase:'failed',error:error.message});void cleanup(1);});
+      void(async()=>{const stats=checkStats(await window.webContents.executeJavaScript('window.probeStats()'));record({phase:'passed',nativeTLS:true,directCandidatePairs:stats,finishedAt:new Date().toISOString()});setTimeout(()=>void cleanup(0),3000);})().catch(error=>{record({phase:'failed',error:error.message});void cleanup(1);});
     });
   }else assert.match(code??'',/^[A-HJ-NP-Z2-9]{8}$/);
   const preload=path.join(profile,'preload.cjs');

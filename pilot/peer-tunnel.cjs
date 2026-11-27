@@ -24,7 +24,7 @@ function createPeerTunnel({accept}){
   }
   function closeStream(id,error,notify=true){
     const entry=streams.get(id);if(!entry)return;
-    streams.delete(id);clearTimeout(entry.timer);entry.cleanup?.();
+    streams.delete(id);clearTimeout(entry.timer);clearTimeout(entry.idle);entry.cleanup?.();
     if(notify)send({op:'end',id});
     entry.reject?.(error??failure('network'));entry.socket.destroy(error);
   }
@@ -34,13 +34,14 @@ function createPeerTunnel({accept}){
       read(){},write(data,_encoding,callback){
         const item=streams.get(id);
         if(!item?.ready||socket.writableLength>limit)return callback(failure('network'));
+        item.idle?.refresh();
         for(let offset=0;offset<data.length;offset+=chunkSize)if(!send({op:'data',id,data:data.subarray(offset,offset+chunkSize).toString('base64')}))return callback(failure('network'));
         callback();
       },final(callback){send({op:'end',id});callback();},
-      destroy(error,callback){const entry=streams.get(id);if(entry){streams.delete(id);clearTimeout(entry.timer);entry.cleanup?.();entry.reject?.(error??failure('network'));send({op:'end',id});}callback(error);},
+      destroy(error,callback){const entry=streams.get(id);if(entry){streams.delete(id);clearTimeout(entry.timer);clearTimeout(entry.idle);entry.cleanup?.();entry.reject?.(error??failure('network'));send({op:'end',id});}callback(error);},
     });
     socket.on('error',()=>{});
-    const entry={socket,ready};streams.set(id,entry);return entry;
+    const entry={socket,ready};entry.idle=setTimeout(()=>closeStream(id,failure('timeout')),60_000);entry.idle.unref();streams.set(id,entry);return entry;
   }
   function disconnect(){
     browser=undefined;
@@ -65,6 +66,7 @@ function createPeerTunnel({accept}){
           send({op:'ready',id:frame.id});return;
         }
         const item=streams.get(frame.id);if(!item)return;
+        item.idle?.refresh();
         if(frame.op==='ready'){if(!item.ready){item.ready=true;clearTimeout(item.timer);item.cleanup?.();item.cleanup=undefined;item.resolve?.(item.socket);item.reject=undefined;item.resolve=undefined;}return;}
         if(frame.op==='end'){closeStream(frame.id,failure(frame.reason),false);return;}
         if(frame.op!=='data'||!item.ready||typeof frame.data!=='string'||frame.data.length>Math.ceil(chunkSize/3)*4||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(frame.data))throw Error();

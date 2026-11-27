@@ -1,5 +1,7 @@
 # OLeaf 0.5.0 por conexão direta
 
+> Histórico da versão 0.5.0. A versão atual usa [salas locais e encontro gratuito para P2P](oleaf-p2p-internet.md).
+
 Instale o OLeaf no Windows x64 ou arraste **OLeaf.app** para Aplicativos no Mac Apple Silicon. Use a mesma versão nos computadores que vão entrar na sala.
 
 1. Crie uma sala e abra **Convidar** no menu da sala.

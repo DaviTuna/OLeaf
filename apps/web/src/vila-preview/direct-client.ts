@@ -207,7 +207,11 @@ export class DirectClient implements PilotClientPort {
   };
   readRoom=(value:unknown):RoomRecord=>{
     const id=(value as RoomRecord)?.id,entry=this.owners.get(id);
-    if(!entry)throw new RoomError('NOT_FOUND','Esta sala não está disponível. Abra o convite novamente.');
+    if(!entry){
+      const saved=this.cached.has(id)&&this.state.rooms.find(room=>room.id===id);
+      if(saved)return saved;
+      throw new RoomError('NOT_FOUND','Esta sala não está disponível. Abra o convite novamente.');
+    }
     return this.convert(entry,entry.client.readRoom({...value as RoomRecord,code:entry.code??(value as RoomRecord).code}));
   };
   connect=async()=>{
@@ -396,12 +400,14 @@ export class DirectClient implements PilotClientPort {
     if(entry.migration)await entry.migration;
     if(this.internet&&address===undefined){
       const code=shortRoomCode(entry.code??this.state.rooms.find(room=>room.id===roomId)?.code??'');
-      if(entry===this.local)await this.internet.publishRoom(roomId,code);
-      else {
-        await this.internet.ensureOnline();
-        const published=await this.options.bridge.connectInternet!({roomId,code});
-        this.release(published.config);
-      }
+      try{
+        if(entry===this.local)await this.internet.publishRoom(roomId,code);
+        else {
+          await this.internet.ensureOnline();
+          const published=await this.options.bridge.connectInternet!({roomId,code});
+          this.release(published.config);
+        }
+      }catch(error){throw directError(error);}
       this.assertCurrent(entry,roomId);
       return code;
     }
@@ -433,10 +439,10 @@ export class DirectClient implements PilotClientPort {
     await this.local.client.setAvatar(data);
     await Promise.allSettled(this.entries.filter(e=>e!==this.local&&!e.dormant).map(e=>e.client.setAvatar(data)));this.merge();
   };
-  private resumeSavedRoom(roomId:string){
+  private async resumeSavedRoom(roomId:string){
     if(!this.internet)return this.options.bridge.resumeSavedRoom!(roomId);
     const code=this.owners.get(roomId)?.code??this.cached.get(roomId)?.code??this.state.rooms.find(room=>room.id===roomId)?.code??'';
-    return this.internet.resumeSavedRoom(roomId,shortRoomCode(code));
+    try{return await this.internet.resumeSavedRoom(roomId,shortRoomCode(code));}catch(error){throw directError(error);}
   }
   private async resumeDurable(entry:Entry,roomId:string){
     const result=await this.resumeSavedRoom(roomId);if(this.closed||entry.dormant){this.release(result.config);return;}

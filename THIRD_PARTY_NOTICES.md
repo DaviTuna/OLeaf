@@ -31,3 +31,12 @@ The generated RNNoise WebAssembly binary remains subject to the RNNoise/Xiph.Org
 - Upstream: https://github.com/sapphi-red/web-noise-suppressor
 
 These notices and the complete third-party license texts are distributed with packaged Risk desktop builds.
+
+## PeerJS 1.5.5
+
+- Component: direct WebRTC DataChannel negotiation using the public PeerJS rendezvous service.
+- License: MIT
+- Copyright (c) 2015 Michelle Bu and Eric Zhang.
+- Full license text: `LICENSES/PeerJS-MIT.txt`
+- Upstream: https://github.com/peers/peerjs
+- OLeaf overrides the library ICE defaults with STUN-only configuration; no TURN credentials are configured.

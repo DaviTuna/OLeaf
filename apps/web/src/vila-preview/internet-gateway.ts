@@ -16,6 +16,7 @@ const maxStreams = 64;
 const maxFrame = 128 * 1024;
 const maxChunk = 32 * 1024;
 const maxBuffered = 2 * 1024 * 1024;
+const maxPendingChunks = 256;
 const frameHeadroom = 128;
 const timeoutMs = 9_000;
 const roomCodePattern = /^[A-HJ-NP-Z2-9]{8}$/;
@@ -94,6 +95,7 @@ export class InternetGateway {
   private openingSocket?: Promise<void>;
   private streams = new Map<string, Stream>();
   private pendingBytes = 0;
+  private pendingChunks = 0;
   private identity?: Registration;
   private rooms = new Map<string, Registration>();
   private resumes = new Map<string, ReturnType<GatewayBridge['connectInternet']>>();
@@ -126,6 +128,7 @@ export class InternetGateway {
     if (this.closed) throw new RegistrationError('closed');
     if (!this.identity) this.identity = this.registration(identityId(info.fingerprint));
     if (this.identity.id !== identityId(info.fingerprint)) throw new RegistrationError('protocol');
+    const identity = this.register(this.identity);
     const serving = new Set(info.rooms.filter(room => room.serving).map(room => room.roomId));
     for (const [id, slot] of this.rooms) {
       if (!serving.has(id) && !slot.claiming && (slot.claimUntil ?? 0) <= Date.now()) this.dropRoom(id);
@@ -137,7 +140,7 @@ export class InternetGateway {
         void this.register(slot).catch(() => {});
       }
     }
-    await this.register(this.identity);
+    await identity;
   }
 
   async connectInvite(code: string) {
@@ -363,11 +366,7 @@ export class InternetGateway {
     if (frame.op === 'end') { this.end(stream); return; }
     if (frame.op === 'ready' && stream.accepted && !stream.outgoing && !stream.ready) {
       this.ready(stream);
-      const chunks = stream.pending;
-      this.pendingBytes -= stream.pendingBytes;
-      stream.pending = [];
-      stream.pendingBytes = 0;
-      for (const chunk of chunks) {
+      for (const chunk of this.takePending(stream)) {
         if (!this.sendBytes(stream, chunk)) break;
       }
       return;
@@ -434,10 +433,14 @@ export class InternetGateway {
       if (!bytes?.length || bytes.length > maxChunk || !stream.accepted) { this.end(stream, 'protocol'); return; }
       if (stream.ready) this.sendBytes(stream, bytes);
       else {
-        if (this.bufferedBytes() + bytes.length + frameHeadroom > maxBuffered) { this.end(stream, 'limit'); return; }
+        if (this.pendingChunks >= maxPendingChunks || this.bufferedBytes() + bytes.length + frameHeadroom > maxBuffered) {
+          this.end(stream, 'limit');
+          return;
+        }
         stream.pending.push(bytes.slice());
         stream.pendingBytes += bytes.length;
         this.pendingBytes += bytes.length;
+        this.pendingChunks++;
       }
     });
     connection.on('error', () => this.end(stream, 'network'));
@@ -457,13 +460,20 @@ export class InternetGateway {
     return false;
   }
 
+  private takePending(stream: Stream) {
+    const chunks = stream.pending;
+    this.pendingChunks -= chunks.length;
+    this.pendingBytes -= stream.pendingBytes;
+    stream.pending = [];
+    stream.pendingBytes = 0;
+    return chunks;
+  }
+
   private end(stream: Stream, reason?: string) {
     if (this.streams.get(stream.id) !== stream) return;
     this.streams.delete(stream.id);
     clearTimeout(stream.timer);
-    this.pendingBytes -= stream.pendingBytes;
-    stream.pending = [];
-    stream.pendingBytes = 0;
+    this.takePending(stream);
     stream.connection.close();
     if (reason && (stream.accepted || stream.outgoing)) this.rejectStream(stream.id, reason);
   }

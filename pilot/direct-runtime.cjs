@@ -106,6 +106,7 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
   }
   function acceptDeletion(record,origin=false){
     if(!store.remove(record))return;
+    virtualServers.get(record.roomId)?.close();virtualServers.delete(record.roomId);
     if(origin)return;
     pilot.forgetRoom(record.roomId);standbys.delete(record.roomId);
     const active=replicas.get(record.roomId);replicas.delete(record.roomId);
@@ -472,6 +473,7 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
       if(store.deletion(invite.roomId))throw Error('Esta sala foi excluída por quem a criou.');
       if(cached&&(!authority.valid(signed,cached.state.authority.publicKey)||signed.room.ownerId!==cached.state.room.ownerId||signed.room.createdAt!==cached.state.room.createdAt))throw Error('A identidade de quem criou a sala mudou.');
       internetPins.add(fingerprint);
+      if(internetPins.size>128)internetPins.delete(internetPins.values().next().value);
       return {text:response.invitation,proof:cached?.proof};
     }finally{clearTimeout(timer);secure.destroy();}
   }
