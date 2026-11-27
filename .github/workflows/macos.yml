@@ -1,6 +1,15 @@
 name: Build OLeaf macOS Apple Silicon
 on:
   workflow_dispatch:
+    inputs:
+      wan_code:
+        description: Synthetic short code for a finite cross-network test
+        required: false
+        type: string
+      wan_nonce:
+        description: Synthetic test nonce (no user credentials)
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -25,6 +34,15 @@ jobs:
         with:
           node-version: 22
       - run: pnpm install --frozen-lockfile
+      - name: Verify native TLS over direct WebRTC across the Internet
+        if: inputs.wan_code != ''
+        timeout-minutes: 5
+        env:
+          OLEAF_WAN_MODE: guest
+          OLEAF_WAN_CODE: ${{ inputs.wan_code }}
+          OLEAF_WAN_NONCE: ${{ inputs.wan_nonce }}
+          OLEAF_WAN_OUTPUT: /tmp/oleaf-wan-result.json
+        run: apps/desktop/node_modules/.bin/electron scripts/verify-peerjs-wan.cjs
       - run: node scripts/verify-release-version.mjs --current
       - run: pnpm --filter @risk/desktop test --maxWorkers=1 --minWorkers=1
       - run: pnpm --filter @risk/web test --maxWorkers=1 --minWorkers=1

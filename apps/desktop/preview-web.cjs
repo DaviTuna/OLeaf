@@ -4,7 +4,7 @@ const path = require('node:path');
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.mp3': 'audio/mpeg', '.wav':'audio/wav' };
 async function startPreviewWeb({ root, signalUrl, direct = false, port = 1472 }) {
   const directory = path.resolve(root);
-  const html = (await readFile(path.join(directory, 'preview.html'), 'utf8')).replace(/connect-src[^;\"]*/, `connect-src 'self'${signalUrl ? ' ' + new URL(signalUrl).origin : ''}${direct ? ' ws://127.0.0.1:*' : ''}`);
+  const html = (await readFile(path.join(directory, 'preview.html'), 'utf8')).replace(/connect-src[^;\"]*/, `connect-src 'self'${signalUrl ? ' ' + new URL(signalUrl).origin : ''}${direct ? ' ws://127.0.0.1:* https://0.peerjs.com wss://0.peerjs.com' : ''}`);
   const cache = new Map();
   let address;
   const server = createServer(async (request, response) => {

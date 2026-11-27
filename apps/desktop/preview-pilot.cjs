@@ -2260,7 +2260,7 @@ var require_websocket = __commonJS({
     var tls = require("tls");
     var { randomBytes: randomBytes2, createHash: createHash2 } = require("crypto");
     var { Duplex, Readable } = require("stream");
-    var { URL } = require("url");
+    var { URL: URL2 } = require("url");
     var PerMessageDeflate = require_permessage_deflate();
     var Receiver = require_receiver();
     var Sender = require_sender();
@@ -2778,17 +2778,17 @@ var require_websocket = __commonJS({
         );
       }
       let parsedUrl;
-      if (address instanceof URL) {
+      if (address instanceof URL2) {
         parsedUrl = address;
       } else {
         try {
-          parsedUrl = new URL(address);
+          parsedUrl = new URL2(address);
         } catch {
           throw new SyntaxError(`Invalid URL: ${address}`);
         }
       }
       if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
-        parsedUrl = new URL(parsedUrl);
+        parsedUrl = new URL2(parsedUrl);
         parsedUrl.protocol = parsedUrl.protocol === "http:" ? "ws:" : "wss:";
       }
       websocket._url = parsedUrl.href;
@@ -2925,7 +2925,7 @@ var require_websocket = __commonJS({
           req.abort();
           let addr;
           try {
-            addr = new URL(location, address);
+            addr = new URL2(location, address);
           } catch (e) {
             const err = new SyntaxError(`Invalid URL: ${location}`);
             emitErrorAndClose(websocket, err);
@@ -3768,6 +3768,7 @@ var require_direct_invite = __commonJS({
       throw new Error("Convite direto inv\xE1lido. Copie o convite completo novamente.");
     }
     function literal(host) {
+      if (typeof host === "string" && isIP(host) === 6 && new URL("http://[" + host + "]/").hostname === "[::]") return false;
       return typeof host === "string" && host.length <= 45 && !host.includes("%") && isIP(host) && !["0.0.0.0", "::"].includes(host);
     }
     function endpoint(host, port) {
@@ -3793,17 +3794,17 @@ var require_direct_invite = __commonJS({
       }
       return found;
     }
-    function validate(value) {
+    function validate(value, { allowExpired = false } = {}) {
       if (!value || value.v !== 1 || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint) || typeof value.roomId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.roomId) || typeof value.code !== "string" || !/^[A-HJ-NP-Z2-9]{8}$/.test(value.code) || typeof value.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value.token) || !Number.isSafeInteger(value.expiresAt) || !Array.isArray(value.endpoints) || value.endpoints.length < 1 || value.endpoints.length > maxEndpoints) fail();
-      if (value.expiresAt <= Date.now()) throw new Error("O convite expirou. Pe\xE7a um novo convite a quem criou a sala.");
+      if (!allowExpired && value.expiresAt <= Date.now()) throw new Error("O convite expirou. Pe\xE7a um novo convite a quem criou a sala.");
       const endpoints = value.endpoints.map((e) => endpoint(e?.host, e?.port));
       const { v, fingerprint, roomId, code, token, expiresAt } = value;
       return { v, fingerprint, endpoints, roomId, code, token, expiresAt };
     }
-    function encodeInvite(value) {
-      return "OLEAF1." + Buffer.from(JSON.stringify(validate(value))).toString("base64url");
+    function encodeInvite(value, options) {
+      return "OLEAF1." + Buffer.from(JSON.stringify(validate(value, options))).toString("base64url");
     }
-    function decodeInvite(text) {
+    function decodeInvite(text, options) {
       if (typeof text !== "string" || text.length > maxLength || !/^OLEAF1\.[A-Za-z0-9_-]+$/.test(text)) fail();
       const bytes = Buffer.from(text.slice(7), "base64url");
       if (bytes.toString("base64url") !== text.slice(7)) fail();
@@ -3813,7 +3814,7 @@ var require_direct_invite = __commonJS({
       } catch {
         fail();
       }
-      return validate(parsed);
+      return validate(parsed, options);
     }
     module2.exports = { encodeInvite, decodeInvite, getEndpoints, parseAddress };
   }
@@ -3833,24 +3834,24 @@ var require_succession = __commonJS({
     function check(value) {
       if (!value) throw new Error("O checkpoint da sala \xE9 inv\xE1lido ou est\xE1 desatualizado.");
     }
-    function stateId({ v, roomId, term, coordinatorId, ownerTokenHash, room, grant, members }) {
-      const core = { v, roomId, term, coordinatorId, ownerTokenHash, room, grant, members };
+    function stateId({ v, roomId, term, coordinatorId, ownerTokenHash, room, grant, members, authority: authority2 }) {
+      const core = { v, roomId, term, coordinatorId, ownerTokenHash, room, grant, members, ...authority2 ? { authority: authority2 } : {} };
       return hash(JSON.stringify(core, (_key, value) => {
         if (!value || typeof value !== "object" || Array.isArray(value)) return value;
         return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
       }));
     }
-    function validCandidate(invitation, grant) {
+    function validCandidate(invitation, grant, durable = false) {
       try {
-        return sameGrant(decodeInvite(invitation), grant);
+        return sameGrant(decodeInvite(invitation, { allowExpired: durable }), grant);
       } catch {
         return false;
       }
     }
-    function checkState(state, proof) {
+    function checkState(state, proof, { durable = false } = {}) {
       check(state?.v === 1 && uuid(state.roomId) && uuid(state.coordinatorId) && sha(state.ownerTokenHash) && Number.isSafeInteger(state.term) && state.term >= 1 && state.term < Number.MAX_SAFE_INTEGER && Number.isSafeInteger(state.revision) && state.revision >= 0 && token(proof));
       const { room, grant, members, candidates } = state;
-      check(room?.id === state.roomId && uuid(room.ownerId) && room.members === void 0 && grant?.roomId === state.roomId && grant.code === room.code && typeof room.code === "string" && /^[A-HJ-NP-Z2-9]{8}$/.test(room.code) && token(grant.token) && Number.isSafeInteger(grant.expiresAt) && grant.expiresAt > Date.now() && grant.expiresAt <= Date.now() + 864e5 + 3e5 && Array.isArray(members) && members.length > 0 && members.length <= 32 && Array.isArray(candidates) && candidates.length <= members.length);
+      check(room?.id === state.roomId && uuid(room.ownerId) && room.members === void 0 && grant?.roomId === state.roomId && grant.code === room.code && typeof room.code === "string" && /^[A-HJ-NP-Z2-9]{8}$/.test(room.code) && token(grant.token) && Number.isSafeInteger(grant.expiresAt) && (durable || grant.expiresAt > Date.now()) && grant.expiresAt <= Date.now() + 864e5 + 3e5 && Array.isArray(members) && members.length > 0 && members.length <= 32 && Array.isArray(candidates) && candidates.length <= members.length);
       check(Buffer.byteLength(JSON.stringify(state)) <= 127 * 1024 && state.stateId === stateId(state));
       const hashes = /* @__PURE__ */ new Set(), ids = /* @__PURE__ */ new Set();
       for (const m of members) {
@@ -3859,12 +3860,161 @@ var require_succession = __commonJS({
         ids.add(m.identity.id);
       }
       check(ids.has(state.coordinatorId));
-      for (const c of candidates) check(ids.has(c?.peerId) && c.peerId !== state.coordinatorId && validCandidate(c.invitation, grant));
+      for (const c of candidates) check(ids.has(c?.peerId) && c.peerId !== state.coordinatorId && validCandidate(c.invitation, grant, durable));
       const self = members.find((m) => m.tokenHash === hash(proof));
-      check(self && self.identity.id !== state.coordinatorId);
+      check(self && (durable || self.identity.id !== state.coordinatorId));
       return self;
     }
     module2.exports = { hash, token, stateId, sameGrant, checkState, validCandidate, check };
+  }
+});
+
+// pilot/room-authority.cjs
+var require_room_authority = __commonJS({
+  "pilot/room-authority.cjs"(exports2, module2) {
+    "use strict";
+    var { createHash: createHash2, generateKeyPairSync, createPrivateKey, createPublicKey, sign, verify } = require("node:crypto");
+    function canonical(v) {
+      if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
+      if (v && typeof v === "object") return "{" + Object.keys(v).sort().filter((k) => v[k] !== void 0).map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
+      return JSON.stringify(v);
+    }
+    function createKey() {
+      return generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" });
+    }
+    function memberKey(proof) {
+      const seed = createHash2("sha256").update("oleaf-member-transport-v1:" + proof).digest();
+      return createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]), format: "der", type: "pkcs8" }).export({ format: "pem", type: "pkcs8" });
+    }
+    function memberPublic(proof) {
+      return createPublicKey(memberKey(proof)).export({ format: "der", type: "spki" }).toString("base64url");
+    }
+    function seal(value, key) {
+      const privateKey = createPrivateKey(key), publicKey = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64url");
+      return { ...value, publicKey, signature: sign(null, Buffer.from(canonical({ ...value, publicKey })), privateKey).toString("base64url") };
+    }
+    function valid(value, publicKey) {
+      try {
+        if (!value || value.publicKey !== publicKey || typeof value.signature !== "string" || value.signature.length !== 86) return false;
+        const { signature, ...payload } = value;
+        return verify(null, Buffer.from(canonical(payload)), createPublicKey({ key: Buffer.from(publicKey, "base64url"), format: "der", type: "spki" }), Buffer.from(signature, "base64url"));
+      } catch {
+        return false;
+      }
+    }
+    module2.exports = { canonical, seal, valid, createKey, memberKey, memberPublic };
+  }
+});
+
+// pilot/peer-store.cjs
+var require_peer_store = __commonJS({
+  "pilot/peer-store.cjs"(exports2, module2) {
+    "use strict";
+    var fs2 = require("node:fs");
+    var path = require("node:path");
+    var { randomUUID: randomUUID2 } = require("node:crypto");
+    var succession2 = require_succession();
+    var authority2 = require_room_authority();
+    function atomic(file, value) {
+      fs2.mkdirSync(path.dirname(file), { recursive: true, mode: 448 });
+      const temp = file + "." + randomUUID2() + ".tmp";
+      try {
+        const fd = fs2.openSync(temp, "wx", 384);
+        try {
+          fs2.writeFileSync(fd, JSON.stringify(value));
+          fs2.fsyncSync(fd);
+        } finally {
+          fs2.closeSync(fd);
+        }
+        fs2.renameSync(temp, file);
+      } finally {
+        fs2.rmSync(temp, { force: true });
+      }
+    }
+    function createPeerStore(profile) {
+      const file = path.join(profile, "peer-rooms-v2.json");
+      let data = { version: 2, port: 0, rooms: {}, deleted: {}, ownerKeys: {} };
+      try {
+        if (fs2.statSync(file).size > 64 * 1024 * 1024) throw Error("Arquivo grande demais");
+        const saved = JSON.parse(fs2.readFileSync(file, "utf8"));
+        if (saved.version !== 2 || !saved.rooms || !saved.deleted || Object.keys(saved.rooms).length > 32) throw Error("Formato inv\xE1lido");
+        for (const entry of Object.values(saved.rooms)) {
+          succession2.checkState(entry.state, entry.proof, { durable: true });
+          if (!Array.isArray(entry.contacts) || entry.contacts.length > 40) throw Error("Contatos inv\xE1lidos");
+        }
+        for (const tomb of Object.values(saved.deleted)) if (!authority2.valid(tomb.record, tomb.record.publicKey)) throw Error("Exclus\xE3o inv\xE1lida");
+        data = { ...saved, ownerKeys: saved.ownerKeys ?? {} };
+      } catch (error) {
+        if (error.code !== "ENOENT") throw new Error("A c\xF3pia local de salas est\xE1 inv\xE1lida. O arquivo foi preservado.", { cause: error });
+      }
+      const commit = (next) => {
+        if (Buffer.byteLength(JSON.stringify(next)) > 64 * 1024 * 1024) throw Error("O armazenamento local de salas atingiu o limite. Os dados anteriores foram preservados.");
+        atomic(file, next);
+        data = next;
+      };
+      return {
+        get migrationDone() {
+          return data.migrationDone === true;
+        },
+        markMigrated() {
+          commit({ ...data, migrationDone: true });
+        },
+        signOwner(value, create = false) {
+          const id = value.roomId ?? value.room?.id;
+          if (!data.ownerKeys[id] && create) commit({ ...data, ownerKeys: { ...data.ownerKeys, [id]: authority2.createKey() } });
+          if (!data.ownerKeys[id]) throw Error("A chave do dono desta sala n\xE3o est\xE1 neste computador.");
+          return authority2.seal(value, data.ownerKeys[id]);
+        },
+        get port() {
+          return data.port;
+        },
+        setPort(port) {
+          if (data.port !== port) commit({ ...data, port });
+        },
+        entries: () => Object.values(data.rooms),
+        deletions: () => Object.values(data.deleted),
+        get: (id) => data.rooms[id],
+        deletion: (id) => data.deleted[id],
+        remember(state, proof, contacts = [], images = {}) {
+          const self = succession2.checkState(state, proof, { durable: true }), id = state.roomId, old = data.rooms[id];
+          if (old && self.identity.id !== old.selfId) throw Error("A identidade local da sala mudou.");
+          if (!old && Object.keys(data.rooms).length >= 32) throw Error("Limite de 32 salas salvas atingido.");
+          if (data.deleted[id]) return false;
+          if (old && (old.state.room.ownerId !== state.room.ownerId || old.state.ownerTokenHash !== state.ownerTokenHash)) throw Error("A autoridade da sala mudou.");
+          if (state.authority && !authority2.valid(state.authority, state.authority.publicKey)) throw Error("Assinatura da sala inv\xE1lida.");
+          if (state.authority && authority2.canonical(state.authority.room) !== authority2.canonical(state.room)) throw Error("Os dados da sala n\xE3o correspondem \xE0 assinatura.");
+          if (old?.state.authority && (state.authority?.publicKey !== old.state.authority.publicKey || !authority2.valid(state.authority, old.state.authority.publicKey))) throw Error("A autoridade da sala mudou.");
+          if (old && state.room.updatedAt < old.state.room.updatedAt) return false;
+          if (old && state.room.updatedAt === old.state.room.updatedAt && (state.term < old.state.term || state.term === old.state.term && state.revision < old.state.revision)) return false;
+          const all = [.../* @__PURE__ */ new Set([...old?.contacts ?? [], ...contacts, ...state.candidates.map((c) => c.invitation)])].slice(-40);
+          const filter = (ids, values) => Object.fromEntries([...new Set(ids.filter(Boolean))].filter((id2) => values[id2] !== void 0).map((id2) => [id2, values[id2]]));
+          const assets = filter([state.room.visual?.imageId, state.room.visual?.bannerId], { ...old?.assets, ...images.assets });
+          const avatars = filter(state.members.map((m) => m.identity.avatarId), { ...old?.avatars, ...images.avatars });
+          const entry = structuredClone({ state, proof, selfId: self.identity.id, contacts: all, assets, avatars });
+          commit({ ...data, rooms: { ...data.rooms, [id]: entry } });
+          return true;
+        },
+        remove(record2) {
+          const id = record2?.roomId, entry = data.rooms[id], previous = data.deleted[id];
+          const pk = entry?.state.authority?.publicKey ?? previous?.record.publicKey;
+          if (!pk || record2.action !== "delete" || record2.ownerId !== (entry?.state.room.ownerId ?? previous.record.ownerId) || !authority2.valid(record2, pk)) throw Error("Exclus\xE3o de sala n\xE3o autorizada.");
+          if (previous) return false;
+          const rooms = { ...data.rooms }, ownerKeys = { ...data.ownerKeys };
+          delete rooms[id];
+          delete ownerKeys[id];
+          commit({ ...data, rooms, ownerKeys, deleted: { ...data.deleted, [id]: { record: record2, claims: entry.state.members.map((m) => ({ tokenHash: m.tokenHash, publicKey: m.publicKey })), contacts: entry.contacts, proof: entry.proof } } });
+          return true;
+        },
+        updateContacts(id, contacts) {
+          const entry = data.rooms[id];
+          if (entry) {
+            const next = [.../* @__PURE__ */ new Set([...entry.contacts, ...contacts])].slice(-40);
+            if (JSON.stringify(next) !== JSON.stringify(entry.contacts)) commit({ ...data, rooms: { ...data.rooms, [id]: { ...entry, contacts: next } } });
+          }
+        }
+      };
+    }
+    module2.exports = { createPeerStore, atomic };
   }
 });
 
@@ -3875,6 +4025,7 @@ var { dirname } = require("node:path");
 var { createServer } = require("node:http");
 var { WebSocket, WebSocketServer } = require_ws();
 var succession = require_succession();
+var authority = require_room_authority();
 var roomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 var roomKinds = /* @__PURE__ */ new Set(["screen", "cinema", "focus"]);
 var defaultIceServers = [
@@ -4050,7 +4201,7 @@ function rateLimit(burst, refillPerSecond) {
     return true;
   };
 }
-function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "127.0.0.1", port = 1471, storagePath, directMode = false, replica } = {}) {
+function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "127.0.0.1", port = 1471, storagePath, directMode = false, replica, onCheckpoint, onDeleted, signOwner } = {}) {
   if (!validText(accessKey, 256) || !accessKey.trim()) throw new Error("Configure uma chave de acesso para o piloto.");
   if (!["127.0.0.1", "localhost", "::1"].includes(host) || !Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error("Configure um endere\xE7o de loopback e uma porta v\xE1lidos.");
@@ -4182,6 +4333,13 @@ Content-Length: 0\r
   }
   server.on("upgrade", (request, socket, head) => upgrade(request, socket, head));
   function validGrant({ roomId, code, token, expiresAt }) {
+    if (arguments[0].membershipProof) {
+      const room = rooms.get(roomId), proof = arguments[0].membershipProof;
+      if (!succession.token(proof)) return;
+      const claim = room?.knownMembers?.get(succession.hash(proof)) ?? replica?.claims?.get(succession.hash(proof));
+      if (room && room.fields.code === code && succession.token(proof) && claim) return { roomId, code, token, expiresAt: Number.MAX_SAFE_INTEGER, membershipProof: proof };
+      return;
+    }
     const grant = grants.get(roomId);
     return grant && grant.code === code && grant.expiresAt === expiresAt && grant.expiresAt > Date.now() && validText(token, 64) && timingSafeEqual(digest(token), digest(grant.token)) ? grant : void 0;
   }
@@ -4249,19 +4407,24 @@ Content-Length: 0\r
   function roomCheckpoint(room) {
     if (!directMode) return;
     if (room.delegated) return room.delegated;
-    const roomId = room.fields.id, grant = grants.get(roomId);
+    const roomId = room.fields.id, grant = directMode ? issueGrant(roomId, room.fields.code) : grants.get(roomId);
     if (!grant || grant.expiresAt <= Date.now()) return;
     const coordinatorId = room.coordinatorId ?? room.fields.ownerId;
     const entries = [...room.members];
-    if (!entries.some((m) => m.identity.id === coordinatorId)) return;
-    const members = entries.map((m) => ({
+    if (!entries.some((m) => m.identity.id === coordinatorId) && !replica?.durable) return;
+    const present = entries.map((m) => ({
       identity: { ...m.identity },
       connectionId: m.connectionId,
       media: { ...m.media.get(roomId) },
-      tokenHash: m.tokenHash ?? succession.hash(roomProof(m, roomId))
+      tokenHash: m.tokenHash ?? succession.hash(roomProof(m, roomId)),
+      publicKey: m.publicKey ?? (m.ghost ? void 0 : authority.memberPublic(roomProof(m, roomId)))
     }));
+    room.knownMembers ??= /* @__PURE__ */ new Map();
+    for (const member of present) room.knownMembers.set(member.tokenHash, member);
+    const members = [...room.knownMembers.values()].map((m) => present.find((p) => p.tokenHash === m.tokenHash) ?? { ...m, media: {} });
     const ownerTokenHash = room.ownerTokenHash ?? members.find((m) => m.identity.id === room.fields.ownerId)?.tokenHash;
     if (!ownerTokenHash) return;
+    if (!room.authority && signOwner && entries.some((m) => m.identity.id === room.fields.ownerId && !m.grant && !m.ghost)) room.authority = signOwner({ action: "room", room: room.fields }, true);
     const data = {
       v: 1,
       roomId,
@@ -4274,6 +4437,7 @@ Content-Length: 0\r
       members,
       candidates: []
     };
+    if (room.authority) data.authority = room.authority;
     data.stateId = succession.stateId(data);
     for (const [peerId, invitation] of room.ready ?? []) {
       if (!members.some((m) => m.identity.id === peerId)) continue;
@@ -4298,7 +4462,10 @@ Content-Length: 0\r
           if (!room || !room.members.has(session) && room.fields.ownerId !== session.identity.id) continue;
           if (!checkpoints.has(id)) checkpoints.set(id, roomCheckpoint(room));
           const data = checkpoints.get(id);
-          if (data) send(session.socket, { event: "succession", data, proof: roomProof(session, id) });
+          if (data) {
+            onCheckpoint?.(data, roomProof(session, id), Object.fromEntries(roomAssets), Object.fromEntries(avatars), !session.grant);
+            send(session.socket, { event: "succession", data, proof: roomProof(session, id) });
+          }
         }
       }
     }
@@ -4335,17 +4502,30 @@ Content-Length: 0\r
       return;
     }
     requireValue(room.members.size < room.fields.capacity, "ROOM_FULL", "A sala est\xE1 cheia.");
+    if (directMode && room.knownMembers?.size >= 32) requireValue(room.knownMembers.has(succession.hash(roomProof(session, room.fields.id))), "ROOM_FULL", "A sala atingiu o limite de participantes autorizados.");
     room.members.add(session);
     room.emptySince = null;
     session.activeRoomId = room.fields.id;
     session.joinedRooms.add(room.fields.id);
     session.knownRooms.add(room.fields.id);
+    if (directMode) {
+      room.knownMembers ??= /* @__PURE__ */ new Map();
+      const proof = roomProof(session, room.fields.id), tokenHash = session.tokenHash ?? succession.hash(proof);
+      room.knownMembers.set(tokenHash, { identity: { ...session.identity }, connectionId: session.connectionId, media: {}, tokenHash, publicKey: authority.memberPublic(proof) });
+      if (session.grant && !session.grant.membershipProof) {
+        session.grant = { ...session.grant, membershipProof: proof, expiresAt: Number.MAX_SAFE_INTEGER };
+        clearTimeout(session.socket?.admissionExpiry);
+      }
+    }
     markViewers(room, changed);
   }
   function removeRoom(room, changed) {
     grants.delete(room.fields.id);
     for (const session of sessions.values()) {
-      if (session.grant?.roomId === room.fields.id) session.socket?.close(1008, "Sala encerrada");
+      if (session.grant?.roomId === room.fields.id) {
+        const socket = session.socket;
+        setImmediate(() => socket?.close(1008, "Sala encerrada"));
+      }
     }
     markViewers(room, changed);
     for (const member of room.members) {
@@ -4405,9 +4585,10 @@ Content-Length: 0\r
     const name = identityName(data.name);
     if (data.avatarUrl !== void 0) avatarData(data.avatarUrl);
     const token = validText(data.resumeToken, 64) ? data.resumeToken : void 0;
+    if (grant?.membershipProof) requireValue(data.handover === true && token === grant.membershipProof, "UNAUTHORIZED", "Retome sua identidade autorizada nesta sala.");
     let session = sessions.get(token);
-    const transferred = replica && grant && succession.token(token) && replica.claims.get(succession.hash(token));
-    if (data.handover === true) requireValue(replica && grant && (transferred || session?.grant === grant), "UNAUTHORIZED", "Esta sess\xE3o n\xE3o foi transferida para esta sala.");
+    const transferred = grant && succession.token(token) && (replica?.claims.get(succession.hash(token)) ?? rooms.get(grant.roomId)?.knownMembers?.get(succession.hash(token)));
+    if (data.handover === true) requireValue(grant && (transferred || session?.grant === grant), "UNAUTHORIZED", "Esta sess\xE3o n\xE3o foi transferida para esta sala.");
     const persisted = token && savedIdentities.get(digest(token).toString("hex"));
     requireValue((!session || session.grant?.token === grant?.token) && !(grant && persisted), "UNAUTHORIZED", "Esta sess\xE3o pertence a outra conex\xE3o.");
     if (session && !session.socket && session.expiresAt <= Date.now()) {
@@ -4477,7 +4658,7 @@ Content-Length: 0\r
   }
   function applyRequest(session, op, data, changed) {
     if (session.grant && ["invite", "create", "update", "remove"].includes(op)) {
-      const room = replica && rooms.get(session.grant.roomId);
+      const room = rooms.get(session.grant.roomId);
       const isOwner = room?.fields.ownerId === session.identity.id;
       const scoped = op === "invite" ? data.roomId : data.id;
       requireValue(room && scoped === session.grant.roomId && op !== "create" && (isOwner || op === "invite" && session.identity.id === room.coordinatorId), "NOT_ALLOWED", "Somente quem criou a sala pode fazer isso.");
@@ -4485,7 +4666,7 @@ Content-Length: 0\r
     switch (op) {
       case "invite": {
         requireValue(directMode, "UNKNOWN_OPERATION", "Convites diretos indispon\xEDveis.");
-        if (replica && session.grant) return session.grant;
+        if (replica && session.grant) return issueGrant(data.roomId, rooms.get(data.roomId).fields.code);
         const { id: roomId, code } = ownedRoom(session, data.roomId, "convidar").fields;
         return issueGrant(roomId, code);
       }
@@ -4514,10 +4695,12 @@ Content-Length: 0\r
         const now = Date.now();
         const fields = { ...storeRoomVisual(input), id: randomUUID(), code: newRoomCode(), ownerId: session.identity.id, createdAt: now, updatedAt: now };
         const room = { fields, members: /* @__PURE__ */ new Set(), emptySince: now };
+        if (directMode && signOwner) room.authority = signOwner({ action: "room", room: fields }, true);
         persistRoom(session, fields);
         rooms.set(fields.id, room);
         roomsByCode.set(fields.code, room);
         join(session, room, changed);
+        if (directMode) issueGrant(fields.id, fields.code);
         return roomRecord(room);
       }
       case "lookup":
@@ -4551,14 +4734,30 @@ Content-Length: 0\r
         const input = roomInput({ ...data.input, capacity: data.input?.capacity ?? room.fields.capacity });
         assertUniqueName(session, input.name, room.fields.id);
         requireValue(input.capacity >= room.members.size, "INVALID_CAPACITY", "A capacidade deve comportar quem j\xE1 entrou.");
-        const fields = { ...room.fields, ...storeRoomVisual(input, room.fields.visual), updatedAt: Date.now() };
+        const signed = data.ownerAuthority;
+        const fields = { ...room.fields, ...storeRoomVisual(input, room.fields.visual), updatedAt: signed?.room?.updatedAt ?? Math.max(Date.now(), room.fields.updatedAt + 1) };
+        let nextAuthority = room.authority;
+        if (room.authority) {
+          const next = !session.grant && signOwner ? signOwner({ action: "room", room: fields }) : signed;
+          requireValue(next?.action === "room" && fields.updatedAt > room.fields.updatedAt && fields.updatedAt <= Date.now() + 6e4 && authority.valid(next, room.authority.publicKey) && authority.canonical(next.room) === authority.canonical(fields), "NOT_ALLOWED", "A altera\xE7\xE3o precisa da assinatura de quem criou a sala.");
+          nextAuthority = next;
+        }
         persistRoom(session, fields);
+        room.authority = nextAuthority;
         room.fields = fields;
         markViewers(room, changed);
         return roomRecord(room);
       }
       case "remove": {
         const room = ownedRoom(session, data.id, "exclu\xED-la");
+        if (directMode) {
+          if (room.authority) {
+            const record2 = !session.grant && signOwner ? signOwner({ action: "delete", roomId: room.fields.id, ownerId: room.fields.ownerId, createdAt: room.fields.createdAt, deletedAt: Date.now() }) : data.ownerAuthority;
+            requireValue(record2?.action === "delete" && record2.roomId === room.fields.id && record2.ownerId === room.fields.ownerId && record2.createdAt === room.fields.createdAt && authority.valid(record2, room.authority.publicKey), "NOT_ALLOWED", "A exclus\xE3o precisa da assinatura de quem criou a sala.");
+            onDeleted?.(record2);
+            for (const peer of sessions.values()) if (peer.knownRooms.has(room.fields.id)) send(peer.socket, { event: "roomDeleted", data: record2 });
+          }
+        }
         persistRoom(session, room.fields, true);
         removeRoom(room, changed);
         return null;
@@ -4633,6 +4832,7 @@ Content-Length: 0\r
     if (!grant || grant.expiresAt <= Date.now()) {
       grant = { roomId, code, token: randomBytes(32).toString("base64url"), expiresAt: Date.now() + 864e5 };
       grants.set(roomId, grant);
+      rooms.get(roomId)?.ready?.clear();
     }
     return grant;
   }
@@ -4640,7 +4840,7 @@ Content-Length: 0\r
     const { state, peerId, assets, avatarAssets } = replica;
     const { ownerId, id, code, createdAt, updatedAt } = state.room;
     const fields = { ...roomInput(state.room), ownerId, id, code, createdAt, updatedAt };
-    const room = { fields, members: /* @__PURE__ */ new Set(), emptySince: null, ownerTokenHash: state.ownerTokenHash, coordinatorId: peerId, term: state.term + 1 };
+    const room = { fields, members: /* @__PURE__ */ new Set(), emptySince: null, ownerTokenHash: state.ownerTokenHash, coordinatorId: peerId, term: state.term + 1, authority: state.authority, knownMembers: new Map(state.members.map((m) => [m.tokenHash, m])) };
     rooms.set(id, room);
     roomsByCode.set(code, room);
     grants.set(id, state.grant);
@@ -4650,11 +4850,11 @@ Content-Length: 0\r
       const identity = { id: candidate.id, ...identityName(candidate.name), color: "gold" };
       if (typeof candidate.avatarId === "string" && /^[a-f0-9]{64}$/.test(candidate.avatarId)) identity.avatarId = candidate.avatarId;
       replica.claims.set(member.tokenHash, { identity });
-      if (identity.id === state.coordinatorId) continue;
+      if (replica.durable || identity.id === state.coordinatorId) continue;
       const media = {};
       for (const key of ["sharing", "cameraSharing"]) if (typeof member.media[key] === "boolean") media[key] = member.media[key];
       for (const key of ["streamId", "cameraStreamId", "sourceName"]) if (validText(member.media[key], key === "sourceName" ? 160 : 128)) media[key] = member.media[key];
-      room.members.add({ identity, connectionId: member.connectionId, tokenHash: member.tokenHash, media: /* @__PURE__ */ new Map([[id, media]]), ghost: true });
+      room.members.add({ identity, connectionId: member.connectionId, tokenHash: member.tokenHash, publicKey: member.publicKey, media: /* @__PURE__ */ new Map([[id, media]]), ghost: true });
     }
     for (const [assetId, data] of Object.entries(assets)) roomAssets.set(assetId, data);
     for (const [assetId, data] of Object.entries(avatarAssets)) avatars.set(assetId, data);
@@ -4677,7 +4877,8 @@ Content-Length: 0\r
     let malformed = 0;
     const limitRequest = rateLimit(256, 48);
     const deadline = setTimeout(() => socket.terminate(), authTimeout);
-    const expiry = socket.directGrant && setTimeout(() => socket.terminate(), Math.max(1, socket.directGrant.expiresAt - Date.now()));
+    const expiry = socket.directGrant && !socket.directGrant.membershipProof && setTimeout(() => socket.terminate(), Math.max(1, socket.directGrant.expiresAt - Date.now()));
+    socket.admissionExpiry = expiry;
     deadline.unref();
     socket.alive = true;
     socket.on("pong", () => {
@@ -4761,7 +4962,7 @@ Content-Length: 0\r
     collectAvatars();
     const changed = /* @__PURE__ */ new Set();
     for (const room of rooms.values()) {
-      if (!storagePath && room.emptySince !== null && now - room.emptySince >= retention) removeRoom(room, changed);
+      if (!storagePath && !replica?.durable && room.emptySince !== null && now - room.emptySince >= retention) removeRoom(room, changed);
     }
     if (changed.size) {
       revision++;
@@ -4775,6 +4976,79 @@ Content-Length: 0\r
     heartbeat.unref();
   }
   return {
+    importOwnedLegacy(saved, proofs) {
+      if (rooms.size || sessions.size || !storagePath) return;
+      requireValue(saved?.version === 1 && Array.isArray(saved.rooms) && Array.isArray(saved.identities) && record(saved.assets), "INVALID_REQUEST", "Arquivo legado inv\xE1lido.");
+      const matches = proofs.filter(succession.token).map((proof) => ({ proof, identity: saved.identities.find((value) => value.tokenHash === succession.hash(proof)) })).filter((value) => value.identity);
+      matches.sort((a, b) => saved.rooms.filter((room) => room.ownerId === b.identity.id).length - saved.rooms.filter((room) => room.ownerId === a.identity.id).length);
+      const chosen = matches[0];
+      if (!chosen) return;
+      const fields = saved.rooms.filter((room) => room.ownerId === chosen.identity.id);
+      if (!fields.length) return;
+      requireValue(fields.length <= 32, "INVALID_REQUEST", "H\xE1 salas demais para migrar.");
+      const assets = {};
+      for (const room of fields) {
+        roomInput(room);
+        roomCode(room.code);
+        requireValue(typeof room.id === "string" && Number.isSafeInteger(room.createdAt) && Number.isSafeInteger(room.updatedAt), "INVALID_REQUEST", "Sala legada inv\xE1lida.");
+        for (const key of ["image", "banner"]) {
+          const id = room.visual?.[key + "Id"];
+          if (id) {
+            roomVisual({ [key]: saved.assets[id] });
+            requireValue(succession.hash(saved.assets[id]) === id, "INVALID_VISUAL", "Imagem inv\xE1lida.");
+            assets[id] = saved.assets[id];
+          }
+        }
+      }
+      const identity = { id: chosen.identity.id, knownRooms: fields.map((room) => room.id) };
+      const snapshot2 = { version: 1, rooms: fields, assets, identities: [{ tokenHash: succession.hash(chosen.proof), ...identity }] };
+      const { atomic } = require_peer_store();
+      atomic(storagePath, snapshot2);
+      savedIdentities = /* @__PURE__ */ new Map([[succession.hash(chosen.proof), identity]]);
+      for (const fields2 of snapshot2.rooms) {
+        const room = { fields: fields2, members: /* @__PURE__ */ new Set(), emptySince: null };
+        rooms.set(fields2.id, room);
+        roomsByCode.set(fields2.code, room);
+      }
+      for (const [id, data] of Object.entries(assets)) roomAssets.set(id, data);
+      return { resumeToken: chosen.proof, roomCount: fields.length };
+    },
+    hasRoom: (id) => rooms.has(id),
+    isServing: (id) => {
+      const room = rooms.get(id);
+      return !!room && !room.delegated && room.members.size > 0;
+    },
+    adoptRoomState(state, images) {
+      const room = rooms.get(state.roomId);
+      if (!room || !room.authority || state.room.updatedAt <= room.fields.updatedAt) return;
+      requireValue(authority.valid(state.authority, room.authority.publicKey) && authority.canonical(state.authority.room) === authority.canonical(state.room), "NOT_ALLOWED", "Altera\xE7\xE3o n\xE3o autorizada.");
+      room.fields = state.room;
+      room.authority = state.authority;
+      for (const [id, data] of Object.entries(images.assets)) roomAssets.set(id, data);
+      const changed = /* @__PURE__ */ new Set();
+      markViewers(room, changed);
+      revision++;
+      broadcast(changed);
+    },
+    restoreRoomState(state) {
+      const room = rooms.get(state.roomId);
+      if (room && room.fields.ownerId === state.room.ownerId && room.fields.code === state.room.code) {
+        room.fields = state.room;
+        room.authority = state.authority;
+        room.term = state.term + 1;
+        room.knownMembers = new Map(state.members.map((m) => [m.tokenHash, m]));
+        grants.set(state.roomId, state.grant);
+      }
+    },
+    forgetRoom(id) {
+      const room = rooms.get(id);
+      if (!room) return;
+      persistRoom({ token: "", knownRooms: [] }, room.fields, true);
+      const changed = /* @__PURE__ */ new Set();
+      removeRoom(room, changed);
+      revision++;
+      broadcast(changed);
+    },
     replicaAssets,
     validGrant,
     allowsReplica(state, self) {
@@ -4826,4 +5100,4 @@ Content-Length: 0\r
     }
   };
 }
-module.exports = { createPilotServer, normalizeIceServers };
+module.exports = { createPilotServer, normalizeIceServers, roomInput };

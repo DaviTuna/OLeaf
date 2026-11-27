@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { DirectClient } from './direct-client';
+import { InternetGateway, STUN_ONLY_ICE_SERVERS } from './internet-gateway';
 import type { PilotClient, PilotConfig, PilotSnapshot, Signal } from './pilot-client';
 
 const config: PilotConfig = {signalUrl:'ws://127.0.0.1:1234/signal',accessKey:'a'.repeat(32),direct:true};
@@ -88,6 +89,46 @@ function gate<T>() {
   const promise=new Promise<T>(done=>{resolve=done;});
   return {promise,resolve};
 }
+describe('internet room admission', () => {
+  it('admits normalized short codes and applies the native membership proof', async () => {
+    const local=fake('local'), remote=peer(78,'internet-room'), resumeSession=vi.fn();
+    remote.client.resumeSession=resumeSession;
+    const start=vi.spyOn(InternetGateway.prototype,'start').mockImplementation(()=>{});
+    const ready=vi.spyOn(InternetGateway.prototype,'ensureOnline').mockResolvedValue(undefined);
+    const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),internetInfo:vi.fn(),
+      connectInternet:vi.fn(async()=>({...remote.result,resumeProof:'c'.repeat(43)})),resumeLocalRoom:vi.fn()};
+    const direct=new DirectClient(config,{bridge,createClient:c=>c===remote.result.config?remote.client:local.client});
+    try {
+      await direct.connect();
+      const admitted=direct.readRoom(await direct.request('lookup',{code:' abcD-efgh '}));
+      await direct.request('join',{code:admitted.code});
+      expect(start).toHaveBeenCalledOnce();
+      expect(ready).toHaveBeenCalledOnce();
+      expect(bridge.connectInternet).toHaveBeenCalledExactlyOnceWith({code:'ABCDEFGH'});
+      expect(bridge.connectInvite).not.toHaveBeenCalled();
+      expect(resumeSession).toHaveBeenCalledWith('c'.repeat(43),true);
+      expect(admitted.code).toBe('ABCDEFGH');
+      expect(direct.getSnapshot().iceServers).toEqual(STUN_ONLY_ICE_SERVERS);
+    } finally {direct.close(); start.mockRestore(); ready.mockRestore();}
+  });
+
+  it('copies a local room code only after its coordinator is published', async () => {
+    const local=fake('local');
+    local.emit({rooms:[room('local','local')],joinedRoomIds:['local']});
+    const published=gate<void>(), start=vi.spyOn(InternetGateway.prototype,'start').mockImplementation(()=>{});
+    const publish=vi.spyOn(InternetGateway.prototype,'publishRoom').mockImplementation(()=>published.promise);
+    const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),internetInfo:vi.fn(),connectInternet:vi.fn(),resumeLocalRoom:vi.fn()};
+    const direct=new DirectClient(config,{bridge,createClient:()=>local.client});
+    try {
+      const copied=vi.fn(), invitation=direct.createInvitation('local').then(copied);
+      await vi.waitFor(()=>expect(publish).toHaveBeenCalledWith('local','ABCDEFGH'));
+      expect(copied).not.toHaveBeenCalled();
+      published.resolve(); await invitation;
+      expect(copied).toHaveBeenCalledWith('ABCDEFGH');
+      expect(bridge.makeInvite).not.toHaveBeenCalled();
+    } finally {direct.close(); start.mockRestore(); publish.mockRestore();}
+  });
+});
 describe('native durable rooms',()=>{
  it('shows an offline saved room and resumes an owner card by ID when its visible code differs',async()=>{
    const local=fake('owner'),remote=peer(70,'saved-room'),record=room('saved-room','owner');

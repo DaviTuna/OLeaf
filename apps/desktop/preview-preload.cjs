@@ -22,6 +22,9 @@ if (bridgePage) {
   contextBridge.exposeInMainWorld("oleafDirect",Object.freeze({
     makeInvite:(grant)=>ipcRenderer.invoke("oleaf:direct:invite",grant),
     listSavedRooms:()=>ipcRenderer.invoke('oleaf:direct:saved'),
+    internetInfo:()=>ipcRenderer.invoke('oleaf:direct:internet-info'),
+    connectInternet:(payload)=>ipcRenderer.invoke('oleaf:direct:internet-connect',payload),
+    resumeLocalRoom:(id)=>ipcRenderer.invoke('oleaf:direct:resume-local',id),
     migrateLegacy:(proofs)=>ipcRenderer.invoke('oleaf:direct:migrate',proofs),
     authorizeRoomMutation:(payload)=>ipcRenderer.invoke('oleaf:direct:authorize',payload),
     resumeSavedRoom:(id)=>ipcRenderer.invoke('oleaf:direct:resume',id),

@@ -2260,7 +2260,7 @@ var require_websocket = __commonJS({
     var tls2 = require("tls");
     var { randomBytes: randomBytes2, createHash: createHash2 } = require("crypto");
     var { Duplex, Readable } = require("stream");
-    var { URL } = require("url");
+    var { URL: URL2 } = require("url");
     var PerMessageDeflate = require_permessage_deflate();
     var Receiver = require_receiver();
     var Sender = require_sender();
@@ -2778,17 +2778,17 @@ var require_websocket = __commonJS({
         );
       }
       let parsedUrl;
-      if (address instanceof URL) {
+      if (address instanceof URL2) {
         parsedUrl = address;
       } else {
         try {
-          parsedUrl = new URL(address);
+          parsedUrl = new URL2(address);
         } catch {
           throw new SyntaxError(`Invalid URL: ${address}`);
         }
       }
       if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
-        parsedUrl = new URL(parsedUrl);
+        parsedUrl = new URL2(parsedUrl);
         parsedUrl.protocol = parsedUrl.protocol === "http:" ? "ws:" : "wss:";
       }
       websocket._url = parsedUrl.href;
@@ -2925,7 +2925,7 @@ var require_websocket = __commonJS({
           req.abort();
           let addr;
           try {
-            addr = new URL(location, address);
+            addr = new URL2(location, address);
           } catch (e) {
             const err = new SyntaxError(`Invalid URL: ${location}`);
             emitErrorAndClose(websocket, err);
@@ -3768,6 +3768,7 @@ var require_direct_invite = __commonJS({
       throw new Error("Convite direto inv\xE1lido. Copie o convite completo novamente.");
     }
     function literal(host) {
+      if (typeof host === "string" && isIP2(host) === 6 && new URL("http://[" + host + "]/").hostname === "[::]") return false;
       return typeof host === "string" && host.length <= 45 && !host.includes("%") && isIP2(host) && !["0.0.0.0", "::"].includes(host);
     }
     function endpoint(host, port) {
@@ -3793,17 +3794,17 @@ var require_direct_invite = __commonJS({
       }
       return found;
     }
-    function validate(value) {
+    function validate(value, { allowExpired = false } = {}) {
       if (!value || value.v !== 1 || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint) || typeof value.roomId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.roomId) || typeof value.code !== "string" || !/^[A-HJ-NP-Z2-9]{8}$/.test(value.code) || typeof value.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(value.token) || !Number.isSafeInteger(value.expiresAt) || !Array.isArray(value.endpoints) || value.endpoints.length < 1 || value.endpoints.length > maxEndpoints) fail();
-      if (value.expiresAt <= Date.now()) throw new Error("O convite expirou. Pe\xE7a um novo convite a quem criou a sala.");
+      if (!allowExpired && value.expiresAt <= Date.now()) throw new Error("O convite expirou. Pe\xE7a um novo convite a quem criou a sala.");
       const endpoints = value.endpoints.map((e) => endpoint(e?.host, e?.port));
       const { v, fingerprint, roomId, code, token, expiresAt } = value;
       return { v, fingerprint, endpoints, roomId, code, token, expiresAt };
     }
-    function encodeInvite2(value) {
-      return "OLEAF1." + Buffer.from(JSON.stringify(validate(value))).toString("base64url");
+    function encodeInvite2(value, options) {
+      return "OLEAF1." + Buffer.from(JSON.stringify(validate(value, options))).toString("base64url");
     }
-    function decodeInvite2(text) {
+    function decodeInvite2(text, options) {
       if (typeof text !== "string" || text.length > maxLength || !/^OLEAF1\.[A-Za-z0-9_-]+$/.test(text)) fail();
       const bytes = Buffer.from(text.slice(7), "base64url");
       if (bytes.toString("base64url") !== text.slice(7)) fail();
@@ -3813,7 +3814,7 @@ var require_direct_invite = __commonJS({
       } catch {
         fail();
       }
-      return validate(parsed);
+      return validate(parsed, options);
     }
     module2.exports = { encodeInvite: encodeInvite2, decodeInvite: decodeInvite2, getEndpoints: getEndpoints2, parseAddress: parseAddress2 };
   }
@@ -3833,24 +3834,24 @@ var require_succession = __commonJS({
     function check(value) {
       if (!value) throw new Error("O checkpoint da sala \xE9 inv\xE1lido ou est\xE1 desatualizado.");
     }
-    function stateId({ v, roomId, term, coordinatorId, ownerTokenHash, room, grant, members }) {
-      const core = { v, roomId, term, coordinatorId, ownerTokenHash, room, grant, members };
+    function stateId({ v, roomId, term, coordinatorId, ownerTokenHash, room, grant, members, authority: authority2 }) {
+      const core = { v, roomId, term, coordinatorId, ownerTokenHash, room, grant, members, ...authority2 ? { authority: authority2 } : {} };
       return hash(JSON.stringify(core, (_key, value) => {
         if (!value || typeof value !== "object" || Array.isArray(value)) return value;
         return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
       }));
     }
-    function validCandidate(invitation, grant) {
+    function validCandidate(invitation, grant, durable = false) {
       try {
-        return sameGrant(decodeInvite2(invitation), grant);
+        return sameGrant(decodeInvite2(invitation, { allowExpired: durable }), grant);
       } catch {
         return false;
       }
     }
-    function checkState(state, proof) {
+    function checkState(state, proof, { durable = false } = {}) {
       check(state?.v === 1 && uuid(state.roomId) && uuid(state.coordinatorId) && sha(state.ownerTokenHash) && Number.isSafeInteger(state.term) && state.term >= 1 && state.term < Number.MAX_SAFE_INTEGER && Number.isSafeInteger(state.revision) && state.revision >= 0 && token(proof));
       const { room, grant, members, candidates } = state;
-      check(room?.id === state.roomId && uuid(room.ownerId) && room.members === void 0 && grant?.roomId === state.roomId && grant.code === room.code && typeof room.code === "string" && /^[A-HJ-NP-Z2-9]{8}$/.test(room.code) && token(grant.token) && Number.isSafeInteger(grant.expiresAt) && grant.expiresAt > Date.now() && grant.expiresAt <= Date.now() + 864e5 + 3e5 && Array.isArray(members) && members.length > 0 && members.length <= 32 && Array.isArray(candidates) && candidates.length <= members.length);
+      check(room?.id === state.roomId && uuid(room.ownerId) && room.members === void 0 && grant?.roomId === state.roomId && grant.code === room.code && typeof room.code === "string" && /^[A-HJ-NP-Z2-9]{8}$/.test(room.code) && token(grant.token) && Number.isSafeInteger(grant.expiresAt) && (durable || grant.expiresAt > Date.now()) && grant.expiresAt <= Date.now() + 864e5 + 3e5 && Array.isArray(members) && members.length > 0 && members.length <= 32 && Array.isArray(candidates) && candidates.length <= members.length);
       check(Buffer.byteLength(JSON.stringify(state)) <= 127 * 1024 && state.stateId === stateId(state));
       const hashes = /* @__PURE__ */ new Set(), ids = /* @__PURE__ */ new Set();
       for (const m of members) {
@@ -3859,12 +3860,161 @@ var require_succession = __commonJS({
         ids.add(m.identity.id);
       }
       check(ids.has(state.coordinatorId));
-      for (const c of candidates) check(ids.has(c?.peerId) && c.peerId !== state.coordinatorId && validCandidate(c.invitation, grant));
+      for (const c of candidates) check(ids.has(c?.peerId) && c.peerId !== state.coordinatorId && validCandidate(c.invitation, grant, durable));
       const self = members.find((m) => m.tokenHash === hash(proof));
-      check(self && self.identity.id !== state.coordinatorId);
+      check(self && (durable || self.identity.id !== state.coordinatorId));
       return self;
     }
     module2.exports = { hash, token, stateId, sameGrant, checkState, validCandidate, check };
+  }
+});
+
+// pilot/room-authority.cjs
+var require_room_authority = __commonJS({
+  "pilot/room-authority.cjs"(exports2, module2) {
+    "use strict";
+    var { createHash: createHash2, generateKeyPairSync, createPrivateKey, createPublicKey, sign, verify } = require("node:crypto");
+    function canonical(v) {
+      if (Array.isArray(v)) return "[" + v.map(canonical).join(",") + "]";
+      if (v && typeof v === "object") return "{" + Object.keys(v).sort().filter((k) => v[k] !== void 0).map((k) => JSON.stringify(k) + ":" + canonical(v[k])).join(",") + "}";
+      return JSON.stringify(v);
+    }
+    function createKey() {
+      return generateKeyPairSync("ed25519").privateKey.export({ format: "pem", type: "pkcs8" });
+    }
+    function memberKey(proof) {
+      const seed = createHash2("sha256").update("oleaf-member-transport-v1:" + proof).digest();
+      return createPrivateKey({ key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]), format: "der", type: "pkcs8" }).export({ format: "pem", type: "pkcs8" });
+    }
+    function memberPublic(proof) {
+      return createPublicKey(memberKey(proof)).export({ format: "der", type: "spki" }).toString("base64url");
+    }
+    function seal(value, key) {
+      const privateKey = createPrivateKey(key), publicKey = createPublicKey(privateKey).export({ format: "der", type: "spki" }).toString("base64url");
+      return { ...value, publicKey, signature: sign(null, Buffer.from(canonical({ ...value, publicKey })), privateKey).toString("base64url") };
+    }
+    function valid(value, publicKey) {
+      try {
+        if (!value || value.publicKey !== publicKey || typeof value.signature !== "string" || value.signature.length !== 86) return false;
+        const { signature, ...payload } = value;
+        return verify(null, Buffer.from(canonical(payload)), createPublicKey({ key: Buffer.from(publicKey, "base64url"), format: "der", type: "spki" }), Buffer.from(signature, "base64url"));
+      } catch {
+        return false;
+      }
+    }
+    module2.exports = { canonical, seal, valid, createKey, memberKey, memberPublic };
+  }
+});
+
+// pilot/peer-store.cjs
+var require_peer_store = __commonJS({
+  "pilot/peer-store.cjs"(exports2, module2) {
+    "use strict";
+    var fs2 = require("node:fs");
+    var path2 = require("node:path");
+    var { randomUUID } = require("node:crypto");
+    var succession2 = require_succession();
+    var authority2 = require_room_authority();
+    function atomic(file, value) {
+      fs2.mkdirSync(path2.dirname(file), { recursive: true, mode: 448 });
+      const temp = file + "." + randomUUID() + ".tmp";
+      try {
+        const fd = fs2.openSync(temp, "wx", 384);
+        try {
+          fs2.writeFileSync(fd, JSON.stringify(value));
+          fs2.fsyncSync(fd);
+        } finally {
+          fs2.closeSync(fd);
+        }
+        fs2.renameSync(temp, file);
+      } finally {
+        fs2.rmSync(temp, { force: true });
+      }
+    }
+    function createPeerStore2(profile) {
+      const file = path2.join(profile, "peer-rooms-v2.json");
+      let data = { version: 2, port: 0, rooms: {}, deleted: {}, ownerKeys: {} };
+      try {
+        if (fs2.statSync(file).size > 64 * 1024 * 1024) throw Error("Arquivo grande demais");
+        const saved = JSON.parse(fs2.readFileSync(file, "utf8"));
+        if (saved.version !== 2 || !saved.rooms || !saved.deleted || Object.keys(saved.rooms).length > 32) throw Error("Formato inv\xE1lido");
+        for (const entry of Object.values(saved.rooms)) {
+          succession2.checkState(entry.state, entry.proof, { durable: true });
+          if (!Array.isArray(entry.contacts) || entry.contacts.length > 40) throw Error("Contatos inv\xE1lidos");
+        }
+        for (const tomb of Object.values(saved.deleted)) if (!authority2.valid(tomb.record, tomb.record.publicKey)) throw Error("Exclus\xE3o inv\xE1lida");
+        data = { ...saved, ownerKeys: saved.ownerKeys ?? {} };
+      } catch (error) {
+        if (error.code !== "ENOENT") throw new Error("A c\xF3pia local de salas est\xE1 inv\xE1lida. O arquivo foi preservado.", { cause: error });
+      }
+      const commit = (next) => {
+        if (Buffer.byteLength(JSON.stringify(next)) > 64 * 1024 * 1024) throw Error("O armazenamento local de salas atingiu o limite. Os dados anteriores foram preservados.");
+        atomic(file, next);
+        data = next;
+      };
+      return {
+        get migrationDone() {
+          return data.migrationDone === true;
+        },
+        markMigrated() {
+          commit({ ...data, migrationDone: true });
+        },
+        signOwner(value, create = false) {
+          const id = value.roomId ?? value.room?.id;
+          if (!data.ownerKeys[id] && create) commit({ ...data, ownerKeys: { ...data.ownerKeys, [id]: authority2.createKey() } });
+          if (!data.ownerKeys[id]) throw Error("A chave do dono desta sala n\xE3o est\xE1 neste computador.");
+          return authority2.seal(value, data.ownerKeys[id]);
+        },
+        get port() {
+          return data.port;
+        },
+        setPort(port) {
+          if (data.port !== port) commit({ ...data, port });
+        },
+        entries: () => Object.values(data.rooms),
+        deletions: () => Object.values(data.deleted),
+        get: (id) => data.rooms[id],
+        deletion: (id) => data.deleted[id],
+        remember(state, proof, contacts = [], images = {}) {
+          const self = succession2.checkState(state, proof, { durable: true }), id = state.roomId, old = data.rooms[id];
+          if (old && self.identity.id !== old.selfId) throw Error("A identidade local da sala mudou.");
+          if (!old && Object.keys(data.rooms).length >= 32) throw Error("Limite de 32 salas salvas atingido.");
+          if (data.deleted[id]) return false;
+          if (old && (old.state.room.ownerId !== state.room.ownerId || old.state.ownerTokenHash !== state.ownerTokenHash)) throw Error("A autoridade da sala mudou.");
+          if (state.authority && !authority2.valid(state.authority, state.authority.publicKey)) throw Error("Assinatura da sala inv\xE1lida.");
+          if (state.authority && authority2.canonical(state.authority.room) !== authority2.canonical(state.room)) throw Error("Os dados da sala n\xE3o correspondem \xE0 assinatura.");
+          if (old?.state.authority && (state.authority?.publicKey !== old.state.authority.publicKey || !authority2.valid(state.authority, old.state.authority.publicKey))) throw Error("A autoridade da sala mudou.");
+          if (old && state.room.updatedAt < old.state.room.updatedAt) return false;
+          if (old && state.room.updatedAt === old.state.room.updatedAt && (state.term < old.state.term || state.term === old.state.term && state.revision < old.state.revision)) return false;
+          const all = [.../* @__PURE__ */ new Set([...old?.contacts ?? [], ...contacts, ...state.candidates.map((c) => c.invitation)])].slice(-40);
+          const filter = (ids, values) => Object.fromEntries([...new Set(ids.filter(Boolean))].filter((id2) => values[id2] !== void 0).map((id2) => [id2, values[id2]]));
+          const assets = filter([state.room.visual?.imageId, state.room.visual?.bannerId], { ...old?.assets, ...images.assets });
+          const avatars = filter(state.members.map((m) => m.identity.avatarId), { ...old?.avatars, ...images.avatars });
+          const entry = structuredClone({ state, proof, selfId: self.identity.id, contacts: all, assets, avatars });
+          commit({ ...data, rooms: { ...data.rooms, [id]: entry } });
+          return true;
+        },
+        remove(record) {
+          const id = record?.roomId, entry = data.rooms[id], previous = data.deleted[id];
+          const pk = entry?.state.authority?.publicKey ?? previous?.record.publicKey;
+          if (!pk || record.action !== "delete" || record.ownerId !== (entry?.state.room.ownerId ?? previous.record.ownerId) || !authority2.valid(record, pk)) throw Error("Exclus\xE3o de sala n\xE3o autorizada.");
+          if (previous) return false;
+          const rooms = { ...data.rooms }, ownerKeys = { ...data.ownerKeys };
+          delete rooms[id];
+          delete ownerKeys[id];
+          commit({ ...data, rooms, ownerKeys, deleted: { ...data.deleted, [id]: { record, claims: entry.state.members.map((m) => ({ tokenHash: m.tokenHash, publicKey: m.publicKey })), contacts: entry.contacts, proof: entry.proof } } });
+          return true;
+        },
+        updateContacts(id, contacts) {
+          const entry = data.rooms[id];
+          if (entry) {
+            const next = [.../* @__PURE__ */ new Set([...entry.contacts, ...contacts])].slice(-40);
+            if (JSON.stringify(next) !== JSON.stringify(entry.contacts)) commit({ ...data, rooms: { ...data.rooms, [id]: { ...entry, contacts: next } } });
+          }
+        }
+      };
+    }
+    module2.exports = { createPeerStore: createPeerStore2, atomic };
   }
 });
 
@@ -3873,11 +4023,12 @@ var require_server = __commonJS({
   "pilot/server.cjs"(exports2, module2) {
     "use strict";
     var { createHash: createHash2, createHmac, randomBytes: randomBytes2, randomInt, randomUUID, timingSafeEqual: timingSafeEqual2 } = require("node:crypto");
-    var fs = require("node:fs");
+    var fs2 = require("node:fs");
     var { dirname } = require("node:path");
     var { createServer } = require("node:http");
     var { WebSocket: WebSocket2, WebSocketServer: WebSocketServer2 } = require_ws();
     var succession2 = require_succession();
+    var authority2 = require_room_authority();
     var roomAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     var roomKinds = /* @__PURE__ */ new Set(["screen", "cinema", "focus"]);
     var defaultIceServers = [
@@ -3919,7 +4070,7 @@ var require_server = __commonJS({
       const initials = name.split(" ").slice(0, 2).map((word) => [...word][0]).join("").toLocaleUpperCase("pt-BR");
       return { name, initials };
     }
-    function roomInput(value) {
+    function roomInput2(value) {
       requireValue(record(value), "INVALID_REQUEST", "Confira os dados da sala.");
       const name = clean(value.name);
       const description = typeof value.description === "string" ? value.description.trim() : "";
@@ -3975,7 +4126,7 @@ var require_server = __commonJS({
       return value;
     }
     function replicaAssets(state, suppliedImages, suppliedAvatars, cached) {
-      const fields = roomInput(state.room);
+      const fields = roomInput2(state.room);
       requireValue(
         fields.visual?.image === void 0 && fields.visual?.banner === void 0 && Number.isSafeInteger(state.room.createdAt) && Number.isSafeInteger(state.room.updatedAt),
         "INVALID_VISUAL",
@@ -4053,7 +4204,7 @@ var require_server = __commonJS({
         return true;
       };
     }
-    function createPilotServer2({ accessKey, iceServers = defaultIceServers, host = "127.0.0.1", port = 1471, storagePath, directMode = false, replica } = {}) {
+    function createPilotServer2({ accessKey, iceServers = defaultIceServers, host = "127.0.0.1", port = 1471, storagePath, directMode = false, replica, onCheckpoint, onDeleted, signOwner } = {}) {
       if (!validText(accessKey, 256) || !accessKey.trim()) throw new Error("Configure uma chave de acesso para o piloto.");
       if (!["127.0.0.1", "localhost", "::1"].includes(host) || !Number.isInteger(port) || port < 0 || port > 65535) {
         throw new Error("Configure um endere\xE7o de loopback e uma porta v\xE1lidos.");
@@ -4078,7 +4229,7 @@ var require_server = __commonJS({
       if (storagePath) {
         let contents;
         try {
-          contents = fs.readFileSync(storagePath, "utf8");
+          contents = fs2.readFileSync(storagePath, "utf8");
         } catch (error) {
           if (error.code !== "ENOENT") throw error;
         }
@@ -4093,7 +4244,7 @@ var require_server = __commonJS({
               ids.add(id);
             }
             for (const fields of saved.rooms) {
-              roomInput(fields);
+              roomInput2(fields);
               if (!validText(fields.id, 64) || !fields.id || rooms.has(fields.id) || roomCode(fields.code) !== fields.code || roomsByCode.has(fields.code) || !ids.has(fields.ownerId) || !Number.isFinite(fields.createdAt) || !Number.isFinite(fields.updatedAt)) throw Error();
               for (const key of ["image", "banner"]) {
                 if (fields.visual?.[key] !== void 0) throw Error();
@@ -4141,18 +4292,18 @@ var require_server = __commonJS({
           identities: [...identities].map(([tokenHash2, identity]) => ({ tokenHash: tokenHash2, ...identity }))
         });
         const temp = storagePath + "." + randomUUID() + ".tmp";
-        fs.mkdirSync(dirname(storagePath), { recursive: true, mode: 448 });
-        const fd = fs.openSync(temp, "wx", 384);
+        fs2.mkdirSync(dirname(storagePath), { recursive: true, mode: 448 });
+        const fd = fs2.openSync(temp, "wx", 384);
         try {
           try {
-            fs.writeFileSync(fd, data);
-            fs.fsyncSync(fd);
+            fs2.writeFileSync(fd, data);
+            fs2.fsyncSync(fd);
           } finally {
-            fs.closeSync(fd);
+            fs2.closeSync(fd);
           }
-          fs.renameSync(temp, storagePath);
+          fs2.renameSync(temp, storagePath);
         } finally {
-          fs.rmSync(temp, { force: true });
+          fs2.rmSync(temp, { force: true });
         }
         savedIdentities = identities;
       }
@@ -4185,6 +4336,13 @@ Content-Length: 0\r
       }
       server.on("upgrade", (request, socket, head) => upgrade(request, socket, head));
       function validGrant({ roomId, code, token, expiresAt }) {
+        if (arguments[0].membershipProof) {
+          const room = rooms.get(roomId), proof = arguments[0].membershipProof;
+          if (!succession2.token(proof)) return;
+          const claim = room?.knownMembers?.get(succession2.hash(proof)) ?? replica?.claims?.get(succession2.hash(proof));
+          if (room && room.fields.code === code && succession2.token(proof) && claim) return { roomId, code, token, expiresAt: Number.MAX_SAFE_INTEGER, membershipProof: proof };
+          return;
+        }
         const grant = grants.get(roomId);
         return grant && grant.code === code && grant.expiresAt === expiresAt && grant.expiresAt > Date.now() && validText(token, 64) && timingSafeEqual2(digest(token), digest(grant.token)) ? grant : void 0;
       }
@@ -4252,19 +4410,24 @@ Content-Length: 0\r
       function roomCheckpoint(room) {
         if (!directMode) return;
         if (room.delegated) return room.delegated;
-        const roomId = room.fields.id, grant = grants.get(roomId);
+        const roomId = room.fields.id, grant = directMode ? issueGrant(roomId, room.fields.code) : grants.get(roomId);
         if (!grant || grant.expiresAt <= Date.now()) return;
         const coordinatorId = room.coordinatorId ?? room.fields.ownerId;
         const entries = [...room.members];
-        if (!entries.some((m) => m.identity.id === coordinatorId)) return;
-        const members = entries.map((m) => ({
+        if (!entries.some((m) => m.identity.id === coordinatorId) && !replica?.durable) return;
+        const present = entries.map((m) => ({
           identity: { ...m.identity },
           connectionId: m.connectionId,
           media: { ...m.media.get(roomId) },
-          tokenHash: m.tokenHash ?? succession2.hash(roomProof(m, roomId))
+          tokenHash: m.tokenHash ?? succession2.hash(roomProof(m, roomId)),
+          publicKey: m.publicKey ?? (m.ghost ? void 0 : authority2.memberPublic(roomProof(m, roomId)))
         }));
+        room.knownMembers ??= /* @__PURE__ */ new Map();
+        for (const member of present) room.knownMembers.set(member.tokenHash, member);
+        const members = [...room.knownMembers.values()].map((m) => present.find((p) => p.tokenHash === m.tokenHash) ?? { ...m, media: {} });
         const ownerTokenHash = room.ownerTokenHash ?? members.find((m) => m.identity.id === room.fields.ownerId)?.tokenHash;
         if (!ownerTokenHash) return;
+        if (!room.authority && signOwner && entries.some((m) => m.identity.id === room.fields.ownerId && !m.grant && !m.ghost)) room.authority = signOwner({ action: "room", room: room.fields }, true);
         const data = {
           v: 1,
           roomId,
@@ -4277,6 +4440,7 @@ Content-Length: 0\r
           members,
           candidates: []
         };
+        if (room.authority) data.authority = room.authority;
         data.stateId = succession2.stateId(data);
         for (const [peerId, invitation] of room.ready ?? []) {
           if (!members.some((m) => m.identity.id === peerId)) continue;
@@ -4301,7 +4465,10 @@ Content-Length: 0\r
               if (!room || !room.members.has(session) && room.fields.ownerId !== session.identity.id) continue;
               if (!checkpoints.has(id)) checkpoints.set(id, roomCheckpoint(room));
               const data = checkpoints.get(id);
-              if (data) send2(session.socket, { event: "succession", data, proof: roomProof(session, id) });
+              if (data) {
+                onCheckpoint?.(data, roomProof(session, id), Object.fromEntries(roomAssets), Object.fromEntries(avatars), !session.grant);
+                send2(session.socket, { event: "succession", data, proof: roomProof(session, id) });
+              }
             }
           }
         }
@@ -4338,17 +4505,30 @@ Content-Length: 0\r
           return;
         }
         requireValue(room.members.size < room.fields.capacity, "ROOM_FULL", "A sala est\xE1 cheia.");
+        if (directMode && room.knownMembers?.size >= 32) requireValue(room.knownMembers.has(succession2.hash(roomProof(session, room.fields.id))), "ROOM_FULL", "A sala atingiu o limite de participantes autorizados.");
         room.members.add(session);
         room.emptySince = null;
         session.activeRoomId = room.fields.id;
         session.joinedRooms.add(room.fields.id);
         session.knownRooms.add(room.fields.id);
+        if (directMode) {
+          room.knownMembers ??= /* @__PURE__ */ new Map();
+          const proof = roomProof(session, room.fields.id), tokenHash = session.tokenHash ?? succession2.hash(proof);
+          room.knownMembers.set(tokenHash, { identity: { ...session.identity }, connectionId: session.connectionId, media: {}, tokenHash, publicKey: authority2.memberPublic(proof) });
+          if (session.grant && !session.grant.membershipProof) {
+            session.grant = { ...session.grant, membershipProof: proof, expiresAt: Number.MAX_SAFE_INTEGER };
+            clearTimeout(session.socket?.admissionExpiry);
+          }
+        }
         markViewers(room, changed);
       }
       function removeRoom(room, changed) {
         grants.delete(room.fields.id);
         for (const session of sessions.values()) {
-          if (session.grant?.roomId === room.fields.id) session.socket?.close(1008, "Sala encerrada");
+          if (session.grant?.roomId === room.fields.id) {
+            const socket = session.socket;
+            setImmediate(() => socket?.close(1008, "Sala encerrada"));
+          }
         }
         markViewers(room, changed);
         for (const member of room.members) {
@@ -4408,9 +4588,10 @@ Content-Length: 0\r
         const name = identityName(data.name);
         if (data.avatarUrl !== void 0) avatarData(data.avatarUrl);
         const token = validText(data.resumeToken, 64) ? data.resumeToken : void 0;
+        if (grant?.membershipProof) requireValue(data.handover === true && token === grant.membershipProof, "UNAUTHORIZED", "Retome sua identidade autorizada nesta sala.");
         let session = sessions.get(token);
-        const transferred = replica && grant && succession2.token(token) && replica.claims.get(succession2.hash(token));
-        if (data.handover === true) requireValue(replica && grant && (transferred || session?.grant === grant), "UNAUTHORIZED", "Esta sess\xE3o n\xE3o foi transferida para esta sala.");
+        const transferred = grant && succession2.token(token) && (replica?.claims.get(succession2.hash(token)) ?? rooms.get(grant.roomId)?.knownMembers?.get(succession2.hash(token)));
+        if (data.handover === true) requireValue(grant && (transferred || session?.grant === grant), "UNAUTHORIZED", "Esta sess\xE3o n\xE3o foi transferida para esta sala.");
         const persisted = token && savedIdentities.get(digest(token).toString("hex"));
         requireValue((!session || session.grant?.token === grant?.token) && !(grant && persisted), "UNAUTHORIZED", "Esta sess\xE3o pertence a outra conex\xE3o.");
         if (session && !session.socket && session.expiresAt <= Date.now()) {
@@ -4480,7 +4661,7 @@ Content-Length: 0\r
       }
       function applyRequest(session, op, data, changed) {
         if (session.grant && ["invite", "create", "update", "remove"].includes(op)) {
-          const room = replica && rooms.get(session.grant.roomId);
+          const room = rooms.get(session.grant.roomId);
           const isOwner = room?.fields.ownerId === session.identity.id;
           const scoped = op === "invite" ? data.roomId : data.id;
           requireValue(room && scoped === session.grant.roomId && op !== "create" && (isOwner || op === "invite" && session.identity.id === room.coordinatorId), "NOT_ALLOWED", "Somente quem criou a sala pode fazer isso.");
@@ -4488,7 +4669,7 @@ Content-Length: 0\r
         switch (op) {
           case "invite": {
             requireValue(directMode, "UNKNOWN_OPERATION", "Convites diretos indispon\xEDveis.");
-            if (replica && session.grant) return session.grant;
+            if (replica && session.grant) return issueGrant(data.roomId, rooms.get(data.roomId).fields.code);
             const { id: roomId, code } = ownedRoom(session, data.roomId, "convidar").fields;
             return issueGrant(roomId, code);
           }
@@ -4511,16 +4692,18 @@ Content-Length: 0\r
           case "list":
             return list(session);
           case "create": {
-            const input = roomInput(data);
+            const input = roomInput2(data);
             assertUniqueName(session, input.name);
             requireValue(rooms.size < maxRooms, "PILOT_FULL", "O piloto atingiu o limite de salas.");
             const now = Date.now();
             const fields = { ...storeRoomVisual(input), id: randomUUID(), code: newRoomCode(), ownerId: session.identity.id, createdAt: now, updatedAt: now };
             const room = { fields, members: /* @__PURE__ */ new Set(), emptySince: now };
+            if (directMode && signOwner) room.authority = signOwner({ action: "room", room: fields }, true);
             persistRoom(session, fields);
             rooms.set(fields.id, room);
             roomsByCode.set(fields.code, room);
             join(session, room, changed);
+            if (directMode) issueGrant(fields.id, fields.code);
             return roomRecord(room);
           }
           case "lookup":
@@ -4551,17 +4734,33 @@ Content-Length: 0\r
             return null;
           case "update": {
             const room = ownedRoom(session, data.id, "alter\xE1-la");
-            const input = roomInput({ ...data.input, capacity: data.input?.capacity ?? room.fields.capacity });
+            const input = roomInput2({ ...data.input, capacity: data.input?.capacity ?? room.fields.capacity });
             assertUniqueName(session, input.name, room.fields.id);
             requireValue(input.capacity >= room.members.size, "INVALID_CAPACITY", "A capacidade deve comportar quem j\xE1 entrou.");
-            const fields = { ...room.fields, ...storeRoomVisual(input, room.fields.visual), updatedAt: Date.now() };
+            const signed = data.ownerAuthority;
+            const fields = { ...room.fields, ...storeRoomVisual(input, room.fields.visual), updatedAt: signed?.room?.updatedAt ?? Math.max(Date.now(), room.fields.updatedAt + 1) };
+            let nextAuthority = room.authority;
+            if (room.authority) {
+              const next = !session.grant && signOwner ? signOwner({ action: "room", room: fields }) : signed;
+              requireValue(next?.action === "room" && fields.updatedAt > room.fields.updatedAt && fields.updatedAt <= Date.now() + 6e4 && authority2.valid(next, room.authority.publicKey) && authority2.canonical(next.room) === authority2.canonical(fields), "NOT_ALLOWED", "A altera\xE7\xE3o precisa da assinatura de quem criou a sala.");
+              nextAuthority = next;
+            }
             persistRoom(session, fields);
+            room.authority = nextAuthority;
             room.fields = fields;
             markViewers(room, changed);
             return roomRecord(room);
           }
           case "remove": {
             const room = ownedRoom(session, data.id, "exclu\xED-la");
+            if (directMode) {
+              if (room.authority) {
+                const record2 = !session.grant && signOwner ? signOwner({ action: "delete", roomId: room.fields.id, ownerId: room.fields.ownerId, createdAt: room.fields.createdAt, deletedAt: Date.now() }) : data.ownerAuthority;
+                requireValue(record2?.action === "delete" && record2.roomId === room.fields.id && record2.ownerId === room.fields.ownerId && record2.createdAt === room.fields.createdAt && authority2.valid(record2, room.authority.publicKey), "NOT_ALLOWED", "A exclus\xE3o precisa da assinatura de quem criou a sala.");
+                onDeleted?.(record2);
+                for (const peer of sessions.values()) if (peer.knownRooms.has(room.fields.id)) send2(peer.socket, { event: "roomDeleted", data: record2 });
+              }
+            }
             persistRoom(session, room.fields, true);
             removeRoom(room, changed);
             return null;
@@ -4636,14 +4835,15 @@ Content-Length: 0\r
         if (!grant || grant.expiresAt <= Date.now()) {
           grant = { roomId, code, token: randomBytes2(32).toString("base64url"), expiresAt: Date.now() + 864e5 };
           grants.set(roomId, grant);
+          rooms.get(roomId)?.ready?.clear();
         }
         return grant;
       }
       if (replica) {
         const { state, peerId, assets, avatarAssets } = replica;
         const { ownerId, id, code, createdAt, updatedAt } = state.room;
-        const fields = { ...roomInput(state.room), ownerId, id, code, createdAt, updatedAt };
-        const room = { fields, members: /* @__PURE__ */ new Set(), emptySince: null, ownerTokenHash: state.ownerTokenHash, coordinatorId: peerId, term: state.term + 1 };
+        const fields = { ...roomInput2(state.room), ownerId, id, code, createdAt, updatedAt };
+        const room = { fields, members: /* @__PURE__ */ new Set(), emptySince: null, ownerTokenHash: state.ownerTokenHash, coordinatorId: peerId, term: state.term + 1, authority: state.authority, knownMembers: new Map(state.members.map((m) => [m.tokenHash, m])) };
         rooms.set(id, room);
         roomsByCode.set(code, room);
         grants.set(id, state.grant);
@@ -4653,11 +4853,11 @@ Content-Length: 0\r
           const identity = { id: candidate.id, ...identityName(candidate.name), color: "gold" };
           if (typeof candidate.avatarId === "string" && /^[a-f0-9]{64}$/.test(candidate.avatarId)) identity.avatarId = candidate.avatarId;
           replica.claims.set(member.tokenHash, { identity });
-          if (identity.id === state.coordinatorId) continue;
+          if (replica.durable || identity.id === state.coordinatorId) continue;
           const media = {};
           for (const key of ["sharing", "cameraSharing"]) if (typeof member.media[key] === "boolean") media[key] = member.media[key];
           for (const key of ["streamId", "cameraStreamId", "sourceName"]) if (validText(member.media[key], key === "sourceName" ? 160 : 128)) media[key] = member.media[key];
-          room.members.add({ identity, connectionId: member.connectionId, tokenHash: member.tokenHash, media: /* @__PURE__ */ new Map([[id, media]]), ghost: true });
+          room.members.add({ identity, connectionId: member.connectionId, tokenHash: member.tokenHash, publicKey: member.publicKey, media: /* @__PURE__ */ new Map([[id, media]]), ghost: true });
         }
         for (const [assetId, data] of Object.entries(assets)) roomAssets.set(assetId, data);
         for (const [assetId, data] of Object.entries(avatarAssets)) avatars.set(assetId, data);
@@ -4680,7 +4880,8 @@ Content-Length: 0\r
         let malformed = 0;
         const limitRequest = rateLimit(256, 48);
         const deadline = setTimeout(() => socket.terminate(), authTimeout);
-        const expiry = socket.directGrant && setTimeout(() => socket.terminate(), Math.max(1, socket.directGrant.expiresAt - Date.now()));
+        const expiry = socket.directGrant && !socket.directGrant.membershipProof && setTimeout(() => socket.terminate(), Math.max(1, socket.directGrant.expiresAt - Date.now()));
+        socket.admissionExpiry = expiry;
         deadline.unref();
         socket.alive = true;
         socket.on("pong", () => {
@@ -4764,7 +4965,7 @@ Content-Length: 0\r
         collectAvatars();
         const changed = /* @__PURE__ */ new Set();
         for (const room of rooms.values()) {
-          if (!storagePath && room.emptySince !== null && now - room.emptySince >= retention) removeRoom(room, changed);
+          if (!storagePath && !replica?.durable && room.emptySince !== null && now - room.emptySince >= retention) removeRoom(room, changed);
         }
         if (changed.size) {
           revision++;
@@ -4778,6 +4979,79 @@ Content-Length: 0\r
         heartbeat.unref();
       }
       return {
+        importOwnedLegacy(saved, proofs) {
+          if (rooms.size || sessions.size || !storagePath) return;
+          requireValue(saved?.version === 1 && Array.isArray(saved.rooms) && Array.isArray(saved.identities) && record(saved.assets), "INVALID_REQUEST", "Arquivo legado inv\xE1lido.");
+          const matches = proofs.filter(succession2.token).map((proof) => ({ proof, identity: saved.identities.find((value) => value.tokenHash === succession2.hash(proof)) })).filter((value) => value.identity);
+          matches.sort((a, b) => saved.rooms.filter((room) => room.ownerId === b.identity.id).length - saved.rooms.filter((room) => room.ownerId === a.identity.id).length);
+          const chosen = matches[0];
+          if (!chosen) return;
+          const fields = saved.rooms.filter((room) => room.ownerId === chosen.identity.id);
+          if (!fields.length) return;
+          requireValue(fields.length <= 32, "INVALID_REQUEST", "H\xE1 salas demais para migrar.");
+          const assets = {};
+          for (const room of fields) {
+            roomInput2(room);
+            roomCode(room.code);
+            requireValue(typeof room.id === "string" && Number.isSafeInteger(room.createdAt) && Number.isSafeInteger(room.updatedAt), "INVALID_REQUEST", "Sala legada inv\xE1lida.");
+            for (const key of ["image", "banner"]) {
+              const id = room.visual?.[key + "Id"];
+              if (id) {
+                roomVisual({ [key]: saved.assets[id] });
+                requireValue(succession2.hash(saved.assets[id]) === id, "INVALID_VISUAL", "Imagem inv\xE1lida.");
+                assets[id] = saved.assets[id];
+              }
+            }
+          }
+          const identity = { id: chosen.identity.id, knownRooms: fields.map((room) => room.id) };
+          const snapshot2 = { version: 1, rooms: fields, assets, identities: [{ tokenHash: succession2.hash(chosen.proof), ...identity }] };
+          const { atomic } = require_peer_store();
+          atomic(storagePath, snapshot2);
+          savedIdentities = /* @__PURE__ */ new Map([[succession2.hash(chosen.proof), identity]]);
+          for (const fields2 of snapshot2.rooms) {
+            const room = { fields: fields2, members: /* @__PURE__ */ new Set(), emptySince: null };
+            rooms.set(fields2.id, room);
+            roomsByCode.set(fields2.code, room);
+          }
+          for (const [id, data] of Object.entries(assets)) roomAssets.set(id, data);
+          return { resumeToken: chosen.proof, roomCount: fields.length };
+        },
+        hasRoom: (id) => rooms.has(id),
+        isServing: (id) => {
+          const room = rooms.get(id);
+          return !!room && !room.delegated && room.members.size > 0;
+        },
+        adoptRoomState(state, images) {
+          const room = rooms.get(state.roomId);
+          if (!room || !room.authority || state.room.updatedAt <= room.fields.updatedAt) return;
+          requireValue(authority2.valid(state.authority, room.authority.publicKey) && authority2.canonical(state.authority.room) === authority2.canonical(state.room), "NOT_ALLOWED", "Altera\xE7\xE3o n\xE3o autorizada.");
+          room.fields = state.room;
+          room.authority = state.authority;
+          for (const [id, data] of Object.entries(images.assets)) roomAssets.set(id, data);
+          const changed = /* @__PURE__ */ new Set();
+          markViewers(room, changed);
+          revision++;
+          broadcast(changed);
+        },
+        restoreRoomState(state) {
+          const room = rooms.get(state.roomId);
+          if (room && room.fields.ownerId === state.room.ownerId && room.fields.code === state.room.code) {
+            room.fields = state.room;
+            room.authority = state.authority;
+            room.term = state.term + 1;
+            room.knownMembers = new Map(state.members.map((m) => [m.tokenHash, m]));
+            grants.set(state.roomId, state.grant);
+          }
+        },
+        forgetRoom(id) {
+          const room = rooms.get(id);
+          if (!room) return;
+          persistRoom({ token: "", knownRooms: [] }, room.fields, true);
+          const changed = /* @__PURE__ */ new Set();
+          removeRoom(room, changed);
+          revision++;
+          broadcast(changed);
+        },
         replicaAssets,
         validGrant,
         allowsReplica(state, self) {
@@ -4829,7 +5103,7 @@ Content-Length: 0\r
         }
       };
     }
-    module2.exports = { createPilotServer: createPilotServer2, normalizeIceServers };
+    module2.exports = { createPilotServer: createPilotServer2, normalizeIceServers, roomInput: roomInput2 };
   }
 });
 
@@ -4838,7 +5112,7 @@ var require_direct_identity = __commonJS({
   "pilot/direct-identity.cjs"(exports2, module2) {
     "use strict";
     var { generateKeyPairSync, createPrivateKey, randomBytes: randomBytes2, randomUUID, sign, X509Certificate } = require("node:crypto");
-    var fs = require("node:fs");
+    var fs2 = require("node:fs");
     var path2 = require("node:path");
     function der(tag, ...parts) {
       const value = Buffer.concat(parts);
@@ -4880,7 +5154,7 @@ var require_direct_identity = __commonJS({
     function loadIdentity2(profilePath) {
       const file = path2.join(profilePath, "direct-identity-v1.json");
       function read() {
-        const identity2 = JSON.parse(fs.readFileSync(file, "utf8"));
+        const identity2 = JSON.parse(fs2.readFileSync(file, "utf8"));
         const cert = new X509Certificate(identity2.cert);
         if (!/^[A-Za-z0-9_-]{43}$/.test(identity2.accessKey) || !cert.checkPrivateKey(createPrivateKey(identity2.key)) || cert.fingerprint256.replaceAll(":", "").toLowerCase() !== identity2.fingerprint) {
           throw new Error("Identidade direta inv\xE1lida.");
@@ -4892,20 +5166,20 @@ var require_direct_identity = __commonJS({
       } catch (error) {
         if (error.code !== "ENOENT") throw error;
       }
-      fs.mkdirSync(profilePath, { recursive: true, mode: 448 });
+      fs2.mkdirSync(profilePath, { recursive: true, mode: 448 });
       const identity = createIdentity();
       const temporary = file + "." + randomUUID() + ".tmp";
-      fs.writeFileSync(temporary, JSON.stringify(identity), { flag: "wx", mode: 384, flush: true });
+      fs2.writeFileSync(temporary, JSON.stringify(identity), { flag: "wx", mode: 384, flush: true });
       try {
         try {
-          fs.linkSync(temporary, file);
+          fs2.linkSync(temporary, file);
         } catch (error) {
           if (error.code === "EEXIST") return read();
           throw error;
         }
         return identity;
       } finally {
-        fs.unlinkSync(temporary);
+        fs2.unlinkSync(temporary);
       }
     }
     module2.exports = { createIdentity, loadIdentity: loadIdentity2 };
@@ -4917,14 +5191,17 @@ var http = require("node:http");
 var https = require("node:https");
 var tls = require("node:tls");
 var path = require("node:path");
+var fs = require("node:fs");
 var { isIP } = require("node:net");
 var { once } = require("node:events");
 var { createHash, randomBytes, timingSafeEqual } = require("node:crypto");
 var { WebSocket, WebSocketServer } = require_ws();
-var { createPilotServer } = require_server();
+var { createPilotServer, roomInput } = require_server();
 var { loadIdentity } = require_direct_identity();
 var { encodeInvite, decodeInvite, getEndpoints, parseAddress } = require_direct_invite();
 var succession = require_succession();
+var authority = require_room_authority();
+var { createPeerStore } = require_peer_store();
 var maxPayload = 128 * 1024;
 var headers = { maxHeaderSize: 8192, requestTimeout: 6e3, headersTimeout: 6e3, connectionsCheckingInterval: 1500 };
 var unavailable = () => new Error("N\xE3o foi poss\xEDvel alcan\xE7ar a sala. Confira se o anfitri\xE3o est\xE1 com o OLeaf aberto e se o endere\xE7o e a porta s\xE3o acess\xEDveis.");
@@ -4959,16 +5236,98 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     throw new Error("Configura\xE7\xE3o de conex\xE3o direta inv\xE1lida.");
   }
   const identity = loadIdentity(profilePath);
+  const oldRooms = path.join(profilePath, "direct-rooms-v1.json");
+  if (fs.existsSync(oldRooms)) try {
+    fs.copyFileSync(oldRooms, path.join(profilePath, "legacy-salas-direct.pre-050.json"), fs.constants.COPYFILE_EXCL);
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+  const store = createPeerStore(profilePath);
   const pilot = createPilotServer({
     directMode: true,
     accessKey: identity.accessKey,
     port: 0,
-    storagePath: path.join(profilePath, "direct-rooms-v1.json")
+    storagePath: path.join(profilePath, "direct-rooms-v1.json"),
+    onCheckpoint(state, proof, assets, avatars, isLocal) {
+      if (isLocal) store.remember(state, proof, [], { assets, avatars });
+    },
+    signOwner: (value, create) => store.signOwner(value, create),
+    onDeleted: (record) => acceptDeletion(record, true)
   });
+  for (const entry of store.entries()) pilot.restoreRoomState(entry.state);
+  for (const tomb of store.deletions()) pilot.forgetRoom(tomb.record.roomId);
   const local = await pilot.start();
   const sockets = /* @__PURE__ */ new Set(), servers = /* @__PURE__ */ new Set(), routes = /* @__PURE__ */ new Map();
   const standbys = /* @__PURE__ */ new Map(), replicas = /* @__PURE__ */ new Map();
   let tlsListener, bridgeListener, closing, stopped = false, pendingConnections = 0;
+  let syncing = false;
+  let syncCursor = 0;
+  const contactCursors = /* @__PURE__ */ new Map();
+  const resumes = /* @__PURE__ */ new Map();
+  const seenRequests = /* @__PURE__ */ new Map();
+  function acceptDeletion(record, origin = false) {
+    if (!store.remove(record)) return;
+    if (origin) return;
+    pilot.forgetRoom(record.roomId);
+    standbys.delete(record.roomId);
+    const active = replicas.get(record.roomId);
+    replicas.delete(record.roomId);
+    if (active) void active.pilot.close();
+  }
+  function startReplica(entry) {
+    const id = entry.state.roomId;
+    if (store.deletion(id)) throw Error("Esta sala foi exclu\xEDda por quem a criou.");
+    if (replicas.has(id)) return replicas.get(id).pilot;
+    const hosted = createPilotServer({
+      accessKey: randomBytes(32).toString("base64url"),
+      directMode: true,
+      replica: { state: entry.state, peerId: entry.selfId, assets: entry.assets, avatarAssets: entry.avatars, durable: true },
+      onCheckpoint(state, _proof, assets, avatars) {
+        store.remember(state, entry.proof, [], { assets, avatars });
+      },
+      onDeleted: (record) => acceptDeletion(record, true)
+    });
+    const invitation = encodeInvite({ v: 1, fingerprint: identity.fingerprint, endpoints: getEndpoints({ host: host ?? "::", port: store.port, advertisedHosts }), ...entry.state.grant }, { allowExpired: true });
+    replicas.set(id, { state: entry.state, self: entry.state.members.find((m) => m.tokenHash === succession.hash(entry.proof)), invitation, pilot: hosted });
+    return hosted;
+  }
+  async function ownContact(entry) {
+    const bound = await ensureTLSListener();
+    return encodeInvite({ v: 1, fingerprint: identity.fingerprint, endpoints: getEndpoints({ ...bound, advertisedHosts }), ...entry.state.grant }, { allowExpired: true });
+  }
+  async function peerState(req, res) {
+    if (req.method !== "POST" || req.url !== "/room-state") {
+      res.writeHead(404, { Connection: "close" }).end();
+      return;
+    }
+    let bytes = 0, chunks = [];
+    req.on("data", (chunk) => {
+      bytes += chunk.length;
+      if (bytes > 12 * 1024) req.destroy();
+      else chunks.push(chunk);
+    });
+    req.on("end", () => {
+      void (async () => {
+        try {
+          const request = JSON.parse(Buffer.concat(chunks)), { roomId, memberHash, deleted, nonce, at } = request;
+          const entry = store.get(roomId), tomb = store.deletion(roomId), claim = entry?.state.members.find((m) => m.tokenHash === memberHash) ?? tomb?.claims.find((m) => m.tokenHash === memberHash);
+          if (!claim?.publicKey || request.target !== identity.fingerprint || typeof nonce !== "string" || nonce.length !== 32 || !Number.isSafeInteger(at) || Math.abs(Date.now() - at) > 3e4 || seenRequests.has(nonce) || !authority.valid(request, claim.publicKey)) throw Error();
+          if (seenRequests.size > 256) seenRequests.delete(seenRequests.keys().next().value);
+          seenRequests.set(nonce, at);
+          if (deleted) {
+            if (deleted.roomId !== roomId) throw Error();
+            acceptDeletion(deleted);
+          }
+          const current = store.get(roomId), gone = store.deletion(roomId);
+          const payload = gone ? { deleted: gone.record } : { invitation: await ownContact(current), term: current.state.term, state: current.state, assets: current.assets, avatars: current.avatars, serving: replicas.has(roomId) || pilot.isServing(roomId) };
+          const text = JSON.stringify(payload);
+          res.writeHead(200, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(text), Connection: "close" }).end(text);
+        } catch {
+          res.writeHead(403, { Connection: "close" }).end();
+        }
+      })();
+    });
+  }
   function track(socket) {
     sockets.add(socket);
     socket.on("error", () => {
@@ -4989,28 +5348,37 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     tlsListener ??= (async () => {
       const server = manage(https.createServer(
         { ...headers, key: identity.key, cert: identity.cert, minVersion: "TLSv1.2", handshakeTimeout: 4e3 },
-        (_req, res) => res.writeHead(404, { Connection: "close" }).end()
+        peerState
       ));
       server.on("upgrade", (req, socket, head) => {
         const fields = req.headers;
-        const server2 = replicas.get(fields["x-oleaf-room"])?.pilot ?? pilot;
+        const roomId = fields["x-oleaf-room"];
+        const cached = store.get(roomId), proof = fields["x-oleaf-membership"];
+        const authorized = cached && succession.token(proof) && cached.state.members.some((m) => m.tokenHash === succession.hash(proof));
+        const server2 = replicas.get(roomId)?.pilot ?? (pilot.hasRoom(roomId) ? pilot : authorized ? startReplica(cached) : pilot);
         server2.upgradeGuest(req, socket, head, {
           roomId: fields["x-oleaf-room"],
           code: fields["x-oleaf-code"],
           token: fields["x-oleaf-grant"],
-          expiresAt: Number(fields["x-oleaf-expiry"])
+          expiresAt: Number(fields["x-oleaf-expiry"]),
+          membershipProof: fields["x-oleaf-membership"]
         });
       });
       let listenHost = host ?? "::";
       let bound;
       try {
-        bound = await listen(server, listenHost, port);
+        bound = await listen(server, listenHost, port || store.port || 0);
       } catch (error) {
-        if (host || !["EAFNOSUPPORT", "EADDRNOTAVAIL"].includes(error.code)) throw error;
-        running();
-        listenHost = "0.0.0.0";
-        bound = await listen(server, listenHost, port);
+        if (error.code === "EADDRINUSE" && !port) {
+          bound = await listen(server, listenHost, 0);
+        } else {
+          if (host || !["EAFNOSUPPORT", "EADDRNOTAVAIL"].includes(error.code)) throw error;
+          running();
+          listenHost = "0.0.0.0";
+          bound = await listen(server, listenHost, port || store.port || 0);
+        }
       }
+      store.setPort(bound);
       return { host: listenHost, port: bound };
     })().catch((error) => {
       tlsListener = void 0;
@@ -5066,7 +5434,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       clearTimeout(timer);
     }
   }
-  async function openRemote(invite, signal) {
+  async function openRemote(invite, signal, membershipProof) {
     if (invite.fingerprint === identity.fingerprint && tlsListener) {
       const bound = await tlsListener;
       const host2 = bound.host === "::" ? "::1" : bound.host === "0.0.0.0" ? "127.0.0.1" : bound.host;
@@ -5077,7 +5445,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       running();
       signal?.throwIfAborted();
       const remaining = end - performance.now();
-      if (remaining <= 0 || invite.expiresAt <= Date.now()) break;
+      if (remaining <= 0 || !membershipProof && invite.expiresAt <= Date.now()) break;
       const endpoint = invite.endpoints[i];
       const timeout = Math.max(1, Math.min(4e3, Math.floor(remaining / (invite.endpoints.length - i))));
       const attemptEnd = performance.now() + timeout;
@@ -5090,7 +5458,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
         const address = isIP(endpoint.host) === 6 ? "[" + endpoint.host + "]" : endpoint.host;
         remote = new WebSocket("wss://" + address + ":" + endpoint.port + "/signal", {
           createConnection: () => secure,
-          headers: guestHeaders(invite),
+          headers: { ...guestHeaders(invite), ...membershipProof ? { "x-oleaf-membership": membershipProof } : {} },
           handshakeTimeout,
           maxPayload,
           perMessageDeflate: false
@@ -5165,13 +5533,13 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       try {
         const first = JSON.parse(raw);
         route = routes.get(first?.data?.key);
-        if (first?.op !== "hello" || !route || route.revoked || route.invite.expiresAt <= Date.now()) {
+        if (first?.op !== "hello" || !route || route.revoked || !route.proof && route.invite.expiresAt <= Date.now()) {
           client.close(1008, "Convite inv\xE1lido");
           return;
         }
         route.clients.add(client);
         const signal = AbortSignal.any([lifetime.signal, route.lifetime.signal]);
-        const remote = await openRemote(route.invite, signal);
+        const remote = await openRemote(route.invite, signal, route.proof);
         if (client.readyState !== WebSocket.OPEN || signal.aborted) {
           remote.terminate();
           return;
@@ -5194,6 +5562,10 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
               peerId = msg.result.identity?.id;
             }
             if (peerId && msg.event === "succession") proofHash = observeCheckpoint(route, peerId, msg.data, msg.proof) ?? proofHash;
+            if (peerId && msg.event === "succession" && msg.data?.members?.some((m) => m.identity.id === peerId && m.tokenHash === succession.hash(msg.proof))) {
+              store.remember(msg.data, msg.proof, [encodeInvite(route.invite, { allowExpired: true })]);
+            }
+            if (msg.event === "roomDeleted") acceptDeletion(msg.data);
           } catch {
           }
           send(client, frame);
@@ -5245,13 +5617,199 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
   }
   function pruneExpired() {
     for (const [id, entry] of standbys) if (entry.state.grant.expiresAt <= Date.now()) standbys.delete(id);
-    for (const [id, entry] of replicas) if (!entry.pilot.validGrant(entry.state.grant)) {
+    for (const [id, entry] of replicas) if (!store.get(id) && !entry.pilot.validGrant(entry.state.grant)) {
       replicas.delete(id);
       void entry.pilot.close().catch(() => {
       });
     }
   }
+  async function queryPeer(text, entry, tomb, deadline = Date.now() + 4500) {
+    const invite = decodeInvite(text, { allowExpired: true });
+    if (invite.fingerprint === identity.fingerprint) return;
+    if (invite.roomId !== (entry?.state.roomId ?? tomb?.record.roomId)) return;
+    for (const endpoint of invite.endpoints) {
+      if (stopped || Date.now() >= deadline) return;
+      let socket;
+      try {
+        socket = await pin(endpoint, invite.fingerprint, Math.min(650, Math.max(1, deadline - Date.now())));
+        const proof = entry?.proof ?? tomb.proof;
+        const body = JSON.stringify(authority.seal({ roomId: invite.roomId, target: invite.fingerprint, memberHash: succession.hash(proof), nonce: randomBytes(16).toString("hex"), at: Date.now(), ...tomb ? { deleted: tomb.record } : {} }, authority.memberKey(proof)));
+        const response = await new Promise((resolve, reject) => {
+          let raw = Buffer.alloc(0);
+          const timer = setTimeout(() => {
+            socket.destroy();
+            reject(unavailable());
+          }, 1200);
+          const finish = () => {
+            clearTimeout(timer);
+            socket.destroy();
+          };
+          socket.on("error", (error) => {
+            finish();
+            reject(error);
+          });
+          socket.on("close", () => {
+            finish();
+            reject(unavailable());
+          });
+          socket.on("data", (chunk) => {
+            raw = Buffer.concat([raw, chunk]);
+            if (raw.length > 2 * 1024 * 1024) {
+              finish();
+              reject(unavailable());
+              return;
+            }
+            const index = raw.indexOf("\r\n\r\n");
+            if (index < 0) return;
+            const head = raw.subarray(0, index).toString();
+            if (!/^HTTP\/1\.[01] 200 /m.test(head)) {
+              finish();
+              reject(unavailable());
+              return;
+            }
+            const length = Number(/content-length:\s*(\d+)/i.exec(head)?.[1]);
+            if (Number.isInteger(length) && raw.length >= index + 4 + length) {
+              try {
+                const value = JSON.parse(raw.subarray(index + 4, index + 4 + length));
+                finish();
+                resolve(value);
+              } catch (error) {
+                finish();
+                reject(error);
+              }
+            }
+          });
+          const host2 = isIP(endpoint.host) === 6 ? "[" + endpoint.host + "]" : endpoint.host;
+          socket.write("POST /room-state HTTP/1.1\r\nHost: " + host2 + ":" + endpoint.port + "\r\nContent-Type: application/json\r\nContent-Length: " + Buffer.byteLength(body) + "\r\nConnection: close\r\n\r\n" + body);
+        });
+        if (response.deleted) {
+          if (response.deleted.roomId !== invite.roomId) throw Error("Resposta de outra sala.");
+          acceptDeletion(response.deleted);
+          return { deleted: true };
+        }
+        const contact = decodeInvite(response.invitation, { allowExpired: true });
+        if (contact.roomId !== invite.roomId || contact.fingerprint !== invite.fingerprint) throw Error("Contato inv\xE1lido.");
+        if (entry && response.state) {
+          if (response.state.roomId !== invite.roomId) throw Error("Resposta de outra sala.");
+          const images = pilot.replicaAssets(response.state, response.assets, response.avatars, entry);
+          store.remember(response.state, entry.proof, [response.invitation], images);
+          pilot.adoptRoomState(response.state, images);
+          replicas.get(invite.roomId)?.pilot.adoptRoomState(response.state, images);
+        }
+        response.invitation = encodeInvite({ ...contact, endpoints: [endpoint, ...contact.endpoints.filter((e) => e.host !== endpoint.host || e.port !== endpoint.port)].slice(0, 8) }, { allowExpired: true });
+        store.updateContacts(invite.roomId, [response.invitation]);
+        return response;
+      } catch {
+        socket?.destroy();
+      }
+    }
+  }
+  async function savedRoute(roomId) {
+    const entry = store.get(roomId);
+    if (!entry) throw Error("Esta sala n\xE3o est\xE1 salva ou foi exclu\xEDda.");
+    const available = [];
+    const deadline = Date.now() + 5500, seen = /* @__PURE__ */ new Set(), contacts = entry.contacts.slice().reverse().filter((text) => {
+      const key = decodeInvite(text, { allowExpired: true }).fingerprint;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 8);
+    for (let i = 0; i < contacts.length && Date.now() < deadline; i += 2) {
+      const peers = await Promise.all(contacts.slice(i, i + 2).map((text) => queryPeer(text, entry, void 0, deadline)));
+      if (store.deletion(roomId)) throw Error("Esta sala foi exclu\xEDda por quem a criou.");
+      available.push(...peers.filter((peer) => peer?.invitation));
+    }
+    const current = store.get(roomId), self = await ownContact(current);
+    available.push({ invitation: self, term: current.state.term, serving: replicas.has(roomId) || pilot.isServing(roomId) });
+    available.sort((a, b) => Number(b.serving) - Number(a.serving) || b.term - a.term || decodeInvite(a.invitation, { allowExpired: true }).fingerprint.localeCompare(decodeInvite(b.invitation, { allowExpired: true }).fingerprint));
+    const chosen = available[0];
+    if (chosen.invitation === self && !pilot.hasRoom(roomId)) startReplica(current);
+    return connect(chosen.invitation, current.proof);
+  }
+  async function connect(text, proof) {
+    const invite = decodeInvite(text, { allowExpired: !!proof });
+    if (store.deletion(invite.roomId)) throw Error("Esta sala foi exclu\xEDda por quem a criou.");
+    const probe = await openRemote(invite, void 0, proof);
+    probe.close();
+    const bridgePort = await ensureBridge();
+    running();
+    const accessKey = randomBytes(32).toString("base64url");
+    if (routes.size >= 64) throw Error("Limite de conex\xF5es atingido.");
+    routes.set(accessKey, { invite, proof, clients: /* @__PURE__ */ new Set(), checkpoints: /* @__PURE__ */ new Map(), lifetime: new AbortController() });
+    return { config: { signalUrl: "ws://127.0.0.1:" + bridgePort + "/signal", accessKey, direct: true, profileScope: ["oleaf.direct", invite.fingerprint, invite.roomId, succession.hash(invite.token)].join(".") }, roomId: invite.roomId, code: invite.code, invitation: text, ...proof ? { resumeProof: proof } : {} };
+  }
+  const syncTimer = setInterval(() => {
+    if (syncing || stopped) return;
+    syncing = true;
+    void (async () => {
+      try {
+        const all = [...store.deletions().map((tomb) => ({ id: tomb.record.roomId, tomb, entry: void 0, contacts: tomb.contacts })), ...store.entries().map((entry) => ({ id: entry.state.roomId, entry, tomb: void 0, contacts: entry.contacts }))];
+        const offset = syncCursor % Math.max(1, all.length), jobs = [...all.slice(offset), ...all.slice(0, offset)];
+        const deadline = Date.now() + 5500;
+        for (let i = 0; i < jobs.length && Date.now() < deadline && !stopped; i += 2) await Promise.all(jobs.slice(i, i + 2).map((job) => {
+          const cursor = contactCursors.get(job.id) ?? 0;
+          contactCursors.set(job.id, cursor + 1);
+          const text = job.contacts[cursor % job.contacts.length];
+          return text ? queryPeer(text, job.entry, job.tomb, deadline) : void 0;
+        }));
+        syncCursor += 2;
+      } finally {
+        syncing = false;
+      }
+    })();
+  }, 3e4);
+  syncTimer.unref();
+  if (store.entries().length || store.deletions().length) await ensureTLSListener();
   return {
+    migrateLegacy(proofs) {
+      if (store.migrationDone) return null;
+      if (!Array.isArray(proofs) || proofs.length > 32 || !proofs.every(succession.token)) throw Error("Credenciais de migra\xE7\xE3o inv\xE1lidas.");
+      for (const name of ["legacy-salas-0.4.5.json", "oleaf-pilot-rooms.json"]) {
+        const file = path.join(profilePath, name);
+        if (!fs.existsSync(file)) continue;
+        if (fs.statSync(file).size > 4 * 1024 * 1024) throw Error("Arquivo legado grande demais.");
+        const saved = JSON.parse(fs.readFileSync(file, "utf8"));
+        if (Array.isArray(saved.rooms)) saved.rooms = saved.rooms.filter((room) => !store.deletion(room.id));
+        const result = pilot.importOwnedLegacy(saved, proofs);
+        if (result) {
+          store.markMigrated();
+          return result;
+        }
+      }
+      return null;
+    },
+    authorizeRoomMutation({ roomId, op, input } = {}) {
+      const entry = store.get(roomId);
+      if (!entry || entry.selfId !== entry.state.room.ownerId) throw Error("Somente quem criou a sala pode fazer isso.");
+      const previous = entry.state.room;
+      if (op === "remove") return store.signOwner({ action: "delete", roomId, ownerId: previous.ownerId, createdAt: previous.createdAt, deletedAt: Date.now() });
+      if (op !== "update") throw Error("Altera\xE7\xE3o inv\xE1lida.");
+      const fields = roomInput({ ...input, capacity: input?.capacity ?? previous.capacity });
+      if (fields.visual) {
+        const visual = { ...fields.visual };
+        for (const key of ["image", "banner"]) {
+          if (visual[key] === null) {
+            delete visual[key];
+            delete visual[key + "Id"];
+          } else if (visual[key]) {
+            visual[key + "Id"] = succession.hash(visual[key]);
+            delete visual[key];
+          }
+        }
+        fields.visual = visual;
+      }
+      return store.signOwner({ action: "room", room: { ...previous, ...fields, updatedAt: Math.max(Date.now(), previous.updatedAt + 1) } });
+    },
+    listSavedRooms() {
+      return store.entries().map((entry) => ({ ...entry.state.room, code: entry.contacts.at(-1) ?? entry.state.room.code, selfId: entry.selfId, members: [], offline: true, visual: { ...entry.state.room.visual, ...Object.fromEntries(["image", "banner"].flatMap((key) => entry.assets[entry.state.room.visual?.[key + "Id"]] ? [[key, entry.assets[entry.state.room.visual[key + "Id"]]]] : [])) } }));
+    },
+    resumeSavedRoom(roomId) {
+      if (!resumes.has(roomId)) {
+        const task = savedRoute(roomId).finally(() => resumes.delete(roomId));
+        resumes.set(roomId, task);
+      }
+      return resumes.get(roomId);
+    },
     config: { signalUrl: local.url.replace("http:", "ws:") + "/signal", accessKey: identity.accessKey, direct: true, profileScope: "oleaf.direct.local" },
     async makeInvite({ roomId, code, token, expiresAt, address } = {}) {
       running();
@@ -5284,6 +5842,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       const invitation = encodeInvite({ v: 1, fingerprint: identity.fingerprint, endpoints: getEndpoints({ ...bound, advertisedHosts }), ...state.grant });
       const latest = source.checkpoints.get(self.tokenHash);
       succession.check(latest?.stateId === state.stateId);
+      store.remember(state, proof, [invitation, encodeInvite(source.invite, { allowExpired: true })], images);
       standbys.set(state.roomId, { state, self, invitation, source, elected: latest.designated === invitation, ...images });
       return { roomId: state.roomId, peerId: self.identity.id, invitation, stateId: state.stateId };
     },
@@ -5305,7 +5864,12 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       const replica = createPilotServer({
         accessKey: randomBytes(32).toString("base64url"),
         directMode: true,
-        replica: { state: entry.state, peerId: result.peerId, assets: entry.assets, avatarAssets: entry.avatars }
+        replica: { state: entry.state, peerId: result.peerId, assets: entry.assets, avatarAssets: entry.avatars },
+        onCheckpoint(state, _proof, assets, avatars) {
+          const saved = store.get(roomId);
+          if (saved) store.remember(state, saved.proof, [], { assets, avatars });
+        },
+        onDeleted: (record) => acceptDeletion(record, true)
       });
       replicas.set(roomId, { state: entry.state, self: entry.self, invitation: entry.invitation, pilot: replica });
       standbys.delete(roomId);
@@ -5315,7 +5879,8 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     async connectInvite(text) {
       running();
       const invite = decodeInvite(text);
-      for (const [key, route] of routes) if (route.invite.expiresAt <= Date.now()) disconnectInvite(key);
+      if (store.deletion(invite.roomId)) throw Error("Esta sala foi exclu\xEDda por quem a criou.");
+      for (const [key, route] of routes) if (!route.proof && !route.clients.size && route.invite.expiresAt <= Date.now()) disconnectInvite(key);
       if (pendingConnections >= 8) throw new Error("H\xE1 muitas conex\xF5es em andamento.");
       pendingConnections++;
       try {
@@ -5351,6 +5916,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     disconnectInvite,
     close() {
       stopped = true;
+      clearInterval(syncTimer);
       closing ??= (async () => {
         for (const socket of sockets) socket.destroy();
         await Promise.allSettled([tlsListener, bridgeListener]);

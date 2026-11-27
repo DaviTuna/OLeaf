@@ -69,6 +69,54 @@ async function runtime(t, profilePath) {
 }
 function decode(text) { return JSON.parse(Buffer.from(text.slice(7), "base64url")); }
 function encode(value) { return "OLEAF1." + Buffer.from(JSON.stringify(value)).toString("base64url"); }
+async function attachInternet(t,app){
+  const info=await app.internetInfo();const ws=new WebSocket(info.url);ws.on('error',()=>{});await once(ws,'open');
+  ws.send(JSON.stringify({op:'hello',key:info.key}));await once(ws,'message');t.after(()=>ws.terminate());return {info,ws};
+}
+function internetRelay(nodes){
+  const streams=new Map();
+  for(const node of nodes)node.ws.on('message',raw=>{
+    const frame=JSON.parse(raw);
+    if(frame.op==='dial'){
+      const target=nodes.find(n=>frame.peerId==='oleaf-v1-node-'+n.info.fingerprint||n.info.rooms.some(r=>frame.peerId==='oleaf-v1-room-'+r.code));
+      if(!target){node.ws.send(JSON.stringify({op:'end',id:frame.id,reason:'peer-unavailable'}));return;}
+      streams.set(frame.id,[node,target]);target.ws.send(JSON.stringify({op:'accept',id:frame.id,metadata:frame.metadata}));return;
+    }
+    const pair=streams.get(frame.id),target=pair?.find(n=>n!==node);
+    if(target&&target.ws.readyState===WebSocket.OPEN)target.ws.send(raw.toString());
+    if(frame.op==='end')streams.delete(frame.id);
+  });
+}
+test('internet short-code admission authenticates TLS and persists native verified room state', {timeout:15000},async t=>{
+  const a=await runtime(t),b=await runtime(t),owner=await hello(a.config);t.after(()=>owner.socket.terminate());
+  const {room}=await createInvitedRoom(a,owner,'Internet room');
+  const na=await attachInternet(t,a),nb=await attachInternet(t,b),nodes=[na,nb];internetRelay(nodes);
+  const route=await b.connectInternet({code:room.code,roomId:room.id});
+  assert.equal(route.roomId,room.id);assert.equal(route.code,room.code);assert.notEqual(route.config.accessKey,a.config.accessKey);
+  const visitor=await hello(route.config);t.after(()=>visitor.socket.terminate());await visitor.request('join',{code:room.code});
+  await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal(b.listSavedRooms()[0].id,room.id);
+  const state=visitor.states.get(room.id),proof=visitor.roomProofs.get(room.id);
+  assert.ok(state);const prepared=await b.prepareSuccession({state,proof,assets:{},avatars:{}});assert.equal(prepared.peerId,visitor.welcome.identity.id);
+  await assert.rejects(b.connectInternet({code:room.code,roomId:'00000000-0000-0000-0000-000000000001'}),/outra sala|inválid/i);
+  const returning=await b.connectInternet({code:room.code,roomId:room.id});assert.equal(returning.resumeProof,proof);
+  await a.close();na.info.rooms=[];
+  const restored=await b.resumeLocalRoom(room.id),heir=await hello(restored.config,restored.resumeProof,true);t.after(()=>heir.socket.terminate());
+  const same=await heir.request('join',{code:room.code});assert.equal(same.ownerId,room.ownerId);assert.equal(heir.welcome.identity.id,visitor.welcome.identity.id);
+  // The rendezvous winner changes, while the saved room and personal identity do not.
+  nb.info=await b.internetInfo();
+  const c=await runtime(t),nc=await attachInternet(t,c);
+  // Fresh fabric for C and the surviving node avoids touching the destroyed owner.
+  nb.ws.removeAllListeners('message');nc.ws.removeAllListeners('message');internetRelay([nb,nc]);
+  const newcomerRoute=await c.connectInternet({code:room.code}),newcomer=await hello(newcomerRoute.config);t.after(()=>newcomer.socket.terminate());
+  assert.equal((await newcomer.request('join',{code:room.code})).id,room.id);
+});
+test('unavailable rendezvous remains distinguishable and cannot create a phantom room', {timeout:6000},async t=>{
+  const app=await runtime(t);const client=await attachInternet(t,app);internetRelay([client]);
+  await assert.rejects(app.connectInternet({code:'ABCDEFGH'}),e=>e.code==='PEER_UNAVAILABLE');
+  assert.equal(app.listSavedRooms().length,0);
+  await assert.rejects(app.resumeLocalRoom('00000000-0000-0000-0000-000000000001'),/salva|excluída/);
+});
 async function createInvitedRoom(app, client, name) {
   const room = await client.request("create", input(name));
   const grant = await client.request("invite", {roomId: room.id});

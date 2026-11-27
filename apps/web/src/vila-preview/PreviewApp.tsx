@@ -1014,6 +1014,7 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
           room={panelRoom}
           remote={!!pilot}
           direct={pilot instanceof DirectClient}
+          internet={pilot instanceof DirectClient && pilot.supportsInternetInvites}
           onInvitation={pilot instanceof DirectClient ? (id,address)=>pilot.createInvitation(id,address) : undefined}
           motion={motion}
           busy={!!roomState.busy}

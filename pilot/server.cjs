@@ -967,6 +967,8 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
     forgetRoom(id){const room=rooms.get(id);if(!room)return;persistRoom({token:'',knownRooms:[]},room.fields,true);const changed=new Set();removeRoom(room,changed);revision++;broadcast(changed);},
     replicaAssets,
     validGrant,
+    // Internal native rendezvous: never exposed as an owner API or global key.
+    roomGrant(roomId,code){const room=rooms.get(roomId);if(!directMode||!room||room.delegated||room.fields.code!==code)return;return issueGrant(roomId,code);},
     allowsReplica(state, self) {
       const local = rooms.get(state.roomId);
       if (!local) return true;

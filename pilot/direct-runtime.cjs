@@ -14,6 +14,7 @@ const {encodeInvite, decodeInvite, getEndpoints, parseAddress} = require("./dire
 const succession = require("./succession.cjs");
 const authority = require('./room-authority.cjs');
 const {createPeerStore} = require('./peer-store.cjs');
+const {createPeerTunnel} = require('./peer-tunnel.cjs');
 
 const maxPayload = 128 * 1024;
 const headers = {maxHeaderSize:8192, requestTimeout:6000, headersTimeout:6000, connectionsCheckingInterval:1500};
@@ -60,6 +61,49 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
   const contactCursors=new Map();
   const resumes=new Map();
   const seenRequests=new Map();
+  const internetPins=new Set(),virtualServers=new Map();
+  const tunnel=createPeerTunnel({accept:acceptPeerStream});
+  function servingForCode(code){
+    const saved=store.entries().find(entry=>entry.state.room.code===code);
+    if(!saved||store.deletion(saved.state.roomId))return;
+    const source=replicas.get(saved.state.roomId)?.pilot??pilot;
+    if(!source.hasRoom(saved.state.roomId))return;
+    return {saved,source};
+  }
+  function upgradePeer(req,socket,head,scope){
+    const fields=req.headers,roomId=fields['x-oleaf-room'];
+    if(scope&&roomId!==scope){socket.destroy();return;}
+    const cached=store.get(roomId),proof=fields['x-oleaf-membership'];
+    const authorized=cached&&succession.token(proof)&&cached.state.members.some(m=>m.tokenHash===succession.hash(proof));
+    const server=replicas.get(roomId)?.pilot??(pilot.hasRoom(roomId)?pilot:authorized?startReplica(cached):pilot);
+    server.upgradeGuest(req,socket,head,{roomId,code:fields['x-oleaf-code'],token:fields['x-oleaf-grant'],expiresAt:Number(fields['x-oleaf-expiry']),membershipProof:proof});
+  }
+  function acceptPeerStream(meta,socket){
+    if(stopped)return false;
+    const room=meta.kind==='room'?servingForCode(meta.code):undefined;
+    if(meta.kind==='room'&&!room)return false;
+    const scope=room?.saved.state.roomId,key=scope??'identity';
+    let server=virtualServers.get(key);
+    if(!server){
+      server=https.createServer({...headers,key:identity.key,cert:identity.cert,minVersion:'TLSv1.2',handshakeTimeout:4000},(req,res)=>{
+        if(!scope){peerState(req,res);return;}
+        const current=servingForCode(meta.code);
+        if(req.method!=='GET'||req.url!=='/invite'||!current||current.saved.state.roomId!==scope){res.writeHead(404,{Connection:'close'}).end();return;}
+        void(async()=>{
+          try{
+            const grant=current.source.roomGrant(scope,meta.code);if(!grant)throw Error();
+            const bound=await ensureTLSListener();
+            const invitation=encodeInvite({v:1,fingerprint:identity.fingerprint,endpoints:getEndpoints({...bound,advertisedHosts}),...grant});
+            const body=JSON.stringify({invitation,authority:current.saved.state.authority});res.writeHead(200,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),Connection:'close'}).end(body);
+          }catch{res.writeHead(403,{Connection:'close'}).end();}
+        })();
+      });
+      server.on('tlsClientError',()=>{});
+      server.on('upgrade',(req,stream,head)=>upgradePeer(req,stream,head,scope));
+      virtualServers.set(key,server);
+    }
+    track(socket);server.emit('connection',socket);return true;
+  }
   function acceptDeletion(record,origin=false){
     if(!store.remove(record))return;
     if(origin)return;
@@ -147,7 +191,8 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
     signal?.throwIfAborted();
     // The invitation's SHA256 pin is the trust anchor for this single connection.
     // No HTTP upgrade, grant, name or other application bytes are written before verification.
-    const socket = tls.connect({...endpoint, minVersion:"TLSv1.2", rejectUnauthorized:false});
+    const stream=endpoint.peerId?await tunnel.dial(endpoint.peerId,{v:1,kind:'identity'},timeout,signal):undefined;
+    const socket = tls.connect({...endpoint,...(stream?{socket:stream}:{}), minVersion:"TLSv1.2", rejectUnauthorized:false});
     track(socket);
     if (signal) {
       const abort = () => socket.destroy();
@@ -179,14 +224,16 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
       const host = bound.host === "::" ? "::1" : bound.host === "0.0.0.0" ? "127.0.0.1" : bound.host;
       invite = {...invite,endpoints:[{host,port:bound.port}]};
     }
-    const end = performance.now() + 6500;
-    for (let i = 0; i < invite.endpoints.length; i++) {
+    const internet=tunnel.active&&invite.fingerprint!==identity.fingerprint;
+    const endpoints=internet?[{peerId:'oleaf-v1-node-'+invite.fingerprint},...(internetPins.has(invite.fingerprint)?[]:invite.endpoints)]:invite.endpoints;
+    const end = performance.now() + (internet?18000:6500);
+    for (let i = 0; i < endpoints.length; i++) {
       running();
       signal?.throwIfAborted();
       const remaining = end - performance.now();
       if (remaining <= 0 || (!membershipProof&&invite.expiresAt <= Date.now())) break;
-      const endpoint = invite.endpoints[i];
-      const timeout = Math.max(1, Math.min(4000, Math.floor(remaining / (invite.endpoints.length - i))));
+      const endpoint = endpoints[i];
+      const timeout = Math.max(1, Math.min(endpoint.peerId?12000:4000, Math.floor(remaining / (endpoints.length - i))));
       const attemptEnd = performance.now() + timeout;
       let secure, remote;
       try {
@@ -194,8 +241,8 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
         signal?.throwIfAborted();
         const handshakeTimeout = Math.ceil(attemptEnd - performance.now());
         if (handshakeTimeout < 1) throw unavailable();
-        const address = isIP(endpoint.host) === 6 ? "[" + endpoint.host + "]" : endpoint.host;
-        remote = new WebSocket("wss://" + address + ":" + endpoint.port + "/signal", {
+        const address = endpoint.peerId?'oleaf.invalid':isIP(endpoint.host) === 6 ? "[" + endpoint.host + "]" : endpoint.host;
+        remote = new WebSocket("wss://" + address + ":" + (endpoint.port??443) + "/signal", {
           createConnection: () => secure, headers:{...guestHeaders(invite),...(membershipProof?{'x-oleaf-membership':membershipProof}:{})}, handshakeTimeout,
           maxPayload, perMessageDeflate:false,
         });
@@ -207,7 +254,7 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
         remote?.terminate(); secure?.destroy();
         signal?.throwIfAborted();
         if (/403/.test(error.message)) throw new Error("O anfitrião recusou o convite. Peça um novo convite.");
-        if (i === invite.endpoints.length - 1 && /identidade TLS/.test(error.message)) throw error;
+        if (i === endpoints.length - 1 && (/identidade TLS/.test(error.message)||error.code?.startsWith('PEER_'))) throw error;
       }
     }
     throw unavailable();
@@ -351,10 +398,11 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
   async function queryPeer(text,entry,tomb,deadline=Date.now()+4500){
     const invite=decodeInvite(text,{allowExpired:true});if(invite.fingerprint===identity.fingerprint)return;
     if(invite.roomId!==(entry?.state.roomId??tomb?.record.roomId))return;
-    for(const endpoint of invite.endpoints){
+    const endpoints=tunnel.active?[{peerId:'oleaf-v1-node-'+invite.fingerprint},...invite.endpoints]:invite.endpoints;
+    for(const endpoint of endpoints){
       if(stopped||Date.now()>=deadline)return;
       let socket;try{
-        socket=await pin(endpoint,invite.fingerprint,Math.min(650,Math.max(1,deadline-Date.now())));
+        socket=await pin(endpoint,invite.fingerprint,Math.min(endpoint.peerId?3000:650,Math.max(1,deadline-Date.now())));
         const proof=entry?.proof??tomb.proof;
         const body=JSON.stringify(authority.seal({roomId:invite.roomId,target:invite.fingerprint,memberHash:succession.hash(proof),nonce:randomBytes(16).toString('hex'),at:Date.now(),...(tomb?{deleted:tomb.record}:{})},authority.memberKey(proof)));
         const response=await new Promise((resolve,reject)=>{
@@ -368,14 +416,14 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
             const length=Number(/content-length:\s*(\d+)/i.exec(head)?.[1]);
             if(Number.isInteger(length)&&raw.length>=index+4+length){try{const value=JSON.parse(raw.subarray(index+4,index+4+length));finish();resolve(value);}catch(error){finish();reject(error);}}
           });
-          const host=isIP(endpoint.host)===6?'['+endpoint.host+']':endpoint.host;
-          socket.write('POST /room-state HTTP/1.1\r\nHost: '+host+':'+endpoint.port+'\r\nContent-Type: application/json\r\nContent-Length: '+Buffer.byteLength(body)+'\r\nConnection: close\r\n\r\n'+body);
+          const host=endpoint.peerId?'oleaf.invalid':isIP(endpoint.host)===6?'['+endpoint.host+']':endpoint.host;
+          socket.write('POST /room-state HTTP/1.1\r\nHost: '+host+':'+(endpoint.port??443)+'\r\nContent-Type: application/json\r\nContent-Length: '+Buffer.byteLength(body)+'\r\nConnection: close\r\n\r\n'+body);
         });
         if(response.deleted){if(response.deleted.roomId!==invite.roomId)throw Error('Resposta de outra sala.');acceptDeletion(response.deleted);return {deleted:true};}
         const contact=decodeInvite(response.invitation,{allowExpired:true});
         if(contact.roomId!==invite.roomId||contact.fingerprint!==invite.fingerprint)throw Error('Contato inválido.');
         if(entry&&response.state){if(response.state.roomId!==invite.roomId)throw Error('Resposta de outra sala.');const images=pilot.replicaAssets(response.state,response.assets,response.avatars,entry);store.remember(response.state,entry.proof,[response.invitation],images);pilot.adoptRoomState(response.state,images);replicas.get(invite.roomId)?.pilot.adoptRoomState(response.state,images);}
-        response.invitation=encodeInvite({...contact,endpoints:[endpoint,...contact.endpoints.filter(e=>e.host!==endpoint.host||e.port!==endpoint.port)].slice(0,8)},{allowExpired:true});
+        if(!endpoint.peerId)response.invitation=encodeInvite({...contact,endpoints:[endpoint,...contact.endpoints.filter(e=>e.host!==endpoint.host||e.port!==endpoint.port)].slice(0,8)},{allowExpired:true});
         store.updateContacts(invite.roomId,[response.invitation]);return response;
       }catch{socket?.destroy();}
     }
@@ -398,6 +446,35 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
     routes.set(accessKey,{invite,proof,clients:new Set(),checkpoints:new Map(),lifetime:new AbortController()});
     return {config:{signalUrl:'ws://127.0.0.1:'+bridgePort+'/signal',accessKey,direct:true,profileScope:['oleaf.direct',invite.fingerprint,invite.roomId,succession.hash(invite.token)].join('.')},roomId:invite.roomId,code:invite.code,invitation:text,...(proof?{resumeProof:proof}:{})};
   }
+  async function discoverInternet(code,roomId){
+    if(typeof code!=='string'||!/^[A-HJ-NP-Z2-9]{8}$/.test(code)||roomId!==undefined&&(typeof roomId!=='string'||roomId.length>64))throw Error('Código de sala inválido.');
+    const stream=await tunnel.dial('oleaf-v1-room-'+code,{v:1,kind:'room',code},15000);
+    const secure=tls.connect({socket:stream,rejectUnauthorized:false,minVersion:'TLSv1.2'});track(secure);
+    const timer=setTimeout(()=>secure.destroy(unavailable()),6000);
+    try{
+      await once(secure,'secureConnect');
+      const fingerprint=createHash('sha256').update(secure.getPeerCertificate().raw).digest('hex');
+      const response=await new Promise((resolve,reject)=>{
+        let raw=Buffer.alloc(0);
+        secure.on('error',reject);secure.on('close',()=>reject(unavailable()));
+        secure.on('data',chunk=>{
+          raw=Buffer.concat([raw,chunk]);if(raw.length>128*1024){reject(unavailable());secure.destroy();return;}
+          const end=raw.indexOf('\r\n\r\n');if(end<0)return;
+          const head=raw.subarray(0,end).toString(),length=Number(/content-length:\s*(\d+)/i.exec(head)?.[1]);
+          if(!/^HTTP\/1\.[01] 200 /m.test(head)||!Number.isSafeInteger(length)||length>64*1024){reject(unavailable());secure.destroy();return;}
+          if(raw.length>=end+4+length)try{resolve(JSON.parse(raw.subarray(end+4,end+4+length)));}catch{reject(unavailable());}
+        });
+        secure.write('GET /invite HTTP/1.1\r\nHost: oleaf.invalid\r\nConnection: close\r\n\r\n');
+      });
+      const invite=decodeInvite(response.invitation),signed=response.authority;
+      if(invite.fingerprint!==fingerprint||invite.code!==code||(roomId&&invite.roomId!==roomId)||signed?.room?.id!==invite.roomId||signed.room.code!==code||!authority.valid(signed,signed.publicKey))throw Error('O encontro respondeu com outra sala ou identidade inválida.');
+      const cached=store.get(invite.roomId);
+      if(store.deletion(invite.roomId))throw Error('Esta sala foi excluída por quem a criou.');
+      if(cached&&(!authority.valid(signed,cached.state.authority.publicKey)||signed.room.ownerId!==cached.state.room.ownerId||signed.room.createdAt!==cached.state.room.createdAt))throw Error('A identidade de quem criou a sala mudou.');
+      internetPins.add(fingerprint);
+      return {text:response.invitation,proof:cached?.proof};
+    }finally{clearTimeout(timer);secure.destroy();}
+  }
   const syncTimer=setInterval(()=>{if(syncing||stopped)return;syncing=true;void(async()=>{
     try{const all=[...store.deletions().map(tomb=>({id:tomb.record.roomId,tomb,entry:undefined,contacts:tomb.contacts})),...store.entries().map(entry=>({id:entry.state.roomId,entry,tomb:undefined,contacts:entry.contacts}))];
       const offset=syncCursor%Math.max(1,all.length),jobs=[...all.slice(offset),...all.slice(0,offset)];
@@ -410,6 +487,19 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
   })();},30_000);syncTimer.unref();
   if(store.entries().length||store.deletions().length)await ensureTLSListener();
   return {
+    async internetInfo(){
+      const info=await tunnel.info();running();
+      return {...info,fingerprint:identity.fingerprint,rooms:store.entries().map(entry=>({roomId:entry.state.roomId,code:entry.state.room.code,serving:pilot.isServing(entry.state.roomId)||replicas.get(entry.state.roomId)?.pilot.isServing(entry.state.roomId)===true}))};
+    },
+    async connectInternet({code,roomId}={}){
+      running();if(pendingConnections>=8)throw Error('Aguarde as conexões em andamento.');pendingConnections++;
+      try{const found=await discoverInternet(code,roomId);return await connect(found.text,found.proof);}finally{pendingConnections--;}
+    },
+    async resumeLocalRoom(roomId){
+      running();const entry=store.get(roomId);if(!entry)throw Error('Esta sala não está salva ou foi excluída.');
+      if(!pilot.hasRoom(roomId))startReplica(entry);
+      return connect(await ownContact(entry),entry.proof);
+    },
     migrateLegacy(proofs){
       if(store.migrationDone)return null;
       if(!Array.isArray(proofs)||proofs.length>32||!proofs.every(succession.token))throw Error('Credenciais de migração inválidas.');
@@ -530,6 +620,8 @@ async function startDirectRuntime({profilePath, host, port = 0, advertisedHosts}
       stopped = true;
       clearInterval(syncTimer);
       closing ??= (async () => {
+        await tunnel.close();
+        for(const server of virtualServers.values())server.close();virtualServers.clear();
         for (const socket of sockets) socket.destroy();
         await Promise.allSettled([tlsListener, bridgeListener]);
         const waits = [];

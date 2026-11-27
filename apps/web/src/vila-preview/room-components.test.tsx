@@ -125,4 +125,21 @@ describe("room interface rendered without a browser", () => {
     );
     expect(join).toContain("salas salvas neste dispositivo");
   });
+  it("offers short internet codes and a legacy invitation file fallback", () => {
+    const base = { origin: {} as DOMRect, opener: {} as HTMLButtonElement };
+    const actions = {
+      direct: true, internet: true, motion: false, busy: false, sharing: false,
+      onSave: async () => {}, onJoin: async () => {}, onDelete: async () => {}, onSwitch: async () => {}, onClose: () => {},
+    };
+    const join = renderToStaticMarkup(<RoomDialogs {...actions} panel={{ ...base, kind: "join" }} />);
+    expect(join).toContain("Entrar com código");
+    expect(join).toContain('placeholder="ABCD-EFGH"');
+    expect(join).toContain('accept=".oleaf-invite"');
+    expect(join).not.toContain("OLEAF1");
+
+    const invite = renderToStaticMarkup(<RoomDialogs {...actions} room={room} panel={{ ...base, kind: "invite", roomId: room.id }} />);
+    expect(invite).toContain("Copiar código");
+    expect(invite).toContain("Salvar arquivo de convite");
+    expect(invite).not.toContain("Nenhum servidor externo é usado");
+  });
 });

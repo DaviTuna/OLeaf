@@ -6,7 +6,19 @@ import { request } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 const { startPreviewWeb } = createRequire(import.meta.url)("../preview-web.cjs");
 const { readPilotConfig, registerPilotConfig, readStartupPilotConfig } = createRequire(import.meta.url)("../preview-config.cjs");
+const { registerDirectIPC } = createRequire(import.meta.url)("../preview-direct-ipc.cjs");
 describe("portable desktop boundaries", () => {
+  it('keeps native Internet transport capabilities on the exact trusted main frame',async()=>{
+    const handlers=new Map<string,Function>(),frame={url:'http://127.0.0.1:1472/preview.html'},contents={mainFrame:frame};
+    const runtime={internetInfo:vi.fn(()=>({key:'private native capability'})),connectInternet:vi.fn(()=>({roomId:'room'}))};
+    registerDirectIPC({handle:(name:string,handler:Function)=>handlers.set(name,handler)},()=>({isDestroyed:()=>false,webContents:contents}),()=>frame.url,runtime);
+    const info=handlers.get('oleaf:direct:internet-info')!,connect=handlers.get('oleaf:direct:internet-connect')!;
+    await expect(info({sender:contents,senderFrame:{url:frame.url}})).rejects.toThrow('autorizada');
+    expect(runtime.internetInfo).not.toHaveBeenCalled();
+    expect(await info({sender:contents,senderFrame:frame})).toEqual({key:'private native capability'});
+    await expect(connect({sender:contents,senderFrame:frame},{code:'x'.repeat(4096)})).rejects.toThrow('inválido');
+    expect(runtime.connectInternet).not.toHaveBeenCalled();
+  });
   it("loads a signaling fixture only when explicitly selected for a headless test", async () => {
     const root=await mkdtemp(path.join(tmpdir(),'oleaf-startup-config-'));
     try {

@@ -7,6 +7,9 @@ function registerDirectIPC(ipcMain,getWindow,getPageUrl,runtime){
   }
   ipcMain.handle('oleaf:direct:invite',async(event,grant)=>{owner(event);return runtime.makeInvite(grant);});
   ipcMain.handle('oleaf:direct:saved',async event=>{owner(event);return runtime.listSavedRooms();});
+  ipcMain.handle('oleaf:direct:internet-info',async event=>{owner(event);return runtime.internetInfo();});
+  ipcMain.handle('oleaf:direct:internet-connect',async(event,payload)=>{owner(event);if(!payload||typeof payload.code!=='string'||payload.code.length!==8||(payload.roomId!==undefined&&(typeof payload.roomId!=='string'||payload.roomId.length>64)))throw Error('Código inválido.');return runtime.connectInternet(payload);});
+  ipcMain.handle('oleaf:direct:resume-local',async(event,id)=>{owner(event);if(typeof id!=='string'||id.length>64)throw Error('Sala inválida.');return runtime.resumeLocalRoom(id);});
   ipcMain.handle('oleaf:direct:migrate',async(event,proofs)=>{owner(event);return runtime.migrateLegacy(proofs);});
   ipcMain.handle('oleaf:direct:authorize',async(event,payload)=>{owner(event);if(!payload||JSON.stringify(payload).length>128*1024)throw Error('Alteração inválida.');return runtime.authorizeRoomMutation(payload);});
   ipcMain.handle('oleaf:direct:resume',async(event,id)=>{owner(event);if(typeof id!=='string'||id.length>64)throw Error('Sala inválida.');return runtime.resumeSavedRoom(id);});

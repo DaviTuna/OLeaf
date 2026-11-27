@@ -1,16 +1,22 @@
 import {PilotClient, type PilotClientPort, type PilotConfig, type PilotSnapshot, type Signal} from './pilot-client';
-import {RoomError, type RoomRecord} from './rooms';
+import {normalizeRoomCode, RoomError, type RoomRecord} from './rooms';
 import {type SuccessionState,type SuccessionPreparation,type PreparedSuccession,type ActivatedSuccession} from './succession';
 import {RoomSuccession} from './room-succession';
+import {InternetGateway, STUN_ONLY_ICE_SERVERS} from './internet-gateway';
 
 export type DirectGrant={roomId:string;code:string;token:string;expiresAt:number;address?:string};
+export type DirectRoute={config:PilotConfig;roomId:string;code:string;invitation:string;resumeProof?:string};
+export type DirectInternetInfo={url:string;key:string;fingerprint:string;rooms:{roomId:string;code:string;serving:boolean}[]};
 export type DirectBridge={
   migrateLegacy?(proofs:string[]):Promise<{resumeToken:string;roomCount:number}|null>;
   authorizeRoomMutation?(payload:{roomId:string;op:string;input?:unknown}):Promise<unknown>;
   listSavedRooms?():Promise<RoomRecord[]>;
-  resumeSavedRoom?(roomId:string):Promise<{config:PilotConfig;roomId:string;code:string;invitation:string;resumeProof?:string}>;
+  resumeSavedRoom?(roomId:string):Promise<DirectRoute>;
+  internetInfo?():Promise<DirectInternetInfo>;
+  connectInternet?(payload:{code:string;roomId?:string}):Promise<DirectRoute>;
+  resumeLocalRoom?(roomId:string):Promise<DirectRoute>;
   makeInvite(grant:DirectGrant):Promise<string>;
-  connectInvite(invitation:string):Promise<{config:PilotConfig;roomId:string;code:string;invitation:string}>;
+  connectInvite(invitation:string):Promise<DirectRoute>;
   disconnectInvite?(accessKey:string):Promise<void>;
   prepareSuccession?(payload:SuccessionPreparation):Promise<PreparedSuccession>;
   activateSuccession?(payload:{roomId:string;stateId:string;proof:string}):Promise<ActivatedSuccession>;
@@ -21,13 +27,13 @@ type FocusIntent={roomId?:string;entry?:Entry;confirmed?:boolean};
 type Options={bridge:DirectBridge;createClient?:(config:PilotConfig)=>PilotClientPort;storage?:Pick<Storage,'getItem'|'setItem'>};
 const savedKey='oleaf.direct.invites.v1';
 const maxConnections=8, maxSaved=32;
-function inspectInvite(text:string):{endpoints:{host:string;port:number}[];expiresAt:number;fingerprint?:string;roomId?:string}|null{
+function inspectInvite(text:string):{endpoints:{host:string;port:number}[];expiresAt:number;fingerprint?:string;roomId?:string;code?:string}|null{
   try{
     if(!text.startsWith('OLEAF1.')||text.length>4096)return null;
     const value=JSON.parse(atob(text.slice(7).replace(/-/g,'+').replace(/_/g,'/')));
     if(!Array.isArray(value.endpoints)||value.endpoints.length>8||!Number.isSafeInteger(value.expiresAt))return null;
     if(!value.endpoints.every((e:{host?:unknown;port?:unknown})=>typeof e.host==='string'&&e.host.length<=45&&Number.isInteger(e.port)))return null;
-    return {endpoints:value.endpoints,expiresAt:value.expiresAt,fingerprint:value.fingerprint,roomId:value.roomId};
+    return {endpoints:value.endpoints,expiresAt:value.expiresAt,fingerprint:value.fingerprint,roomId:value.roomId,code:typeof value.code==='string'?value.code:undefined};
   }catch{return null;}
 }
 export function directInviteInfo(text:string){return inspectInvite(text);}
@@ -61,6 +67,7 @@ function recentInvitations(values:unknown[]):string[] {
 function directError(error:unknown):RoomError{
   return error instanceof RoomError?error:new RoomError('DIRECT_CONNECTION',error instanceof Error?error.message:'Não foi possível conectar diretamente ao anfitrião.');
 }
+function shortRoomCode(code:string){return normalizeRoomCode(inspectInvite(code)?.code??code);}
 
 /** Routes metadata/signaling to the app hosting each room; video stays WebRTC. */
 export class DirectClient implements PilotClientPort {
@@ -87,10 +94,15 @@ export class DirectClient implements PilotClientPort {
   private cached=new Map<string,RoomRecord>();
   private refreshTimer?:ReturnType<typeof setInterval>;
   private migrationChecked=false;
+  private internet?:InternetGateway;
   private async refreshSaved(){
     if(!this.options.bridge.listSavedRooms)return;
     const rooms=await this.options.bridge.listSavedRooms();if(this.closed)return;
-    const next=new Map(rooms.map(room=>[room.id,room]));
+    const next=new Map(rooms.map(room=>{
+      if(!this.internet)return [room.id,room] as const;
+      const code=inspectInvite(room.code)?.code??room.code;
+      return [room.id,{...room,code}] as const;
+    }));
     for(const id of this.cached.keys())if(!next.has(id)){
       for(const e of this.entries.filter(e=>e!==this.local&&e.roomId===id))this.pause(e);
       this.entries=this.entries.filter(e=>e===this.local||e.roomId!==id);this.succession.forget(id);
@@ -99,6 +111,10 @@ export class DirectClient implements PilotClientPort {
   }
   constructor(config:PilotConfig,private options:Options){
     this.config=config;this.create=options.createClient??(c=>new PilotClient(c));
+    const bridge=options.bridge;
+    if(bridge.internetInfo&&bridge.connectInternet&&bridge.resumeLocalRoom){
+      this.internet=new InternetGateway({internetInfo:()=>bridge.internetInfo!(),connectInternet:input=>bridge.connectInternet!(input),resumeLocalRoom:id=>bridge.resumeLocalRoom!(id)});
+    }
     try{this.storage=options.storage??globalThis.localStorage;}catch{/* private session only */}
     try{
       const saved:unknown=JSON.parse(this.storage?.getItem(savedKey)??'[]');
@@ -112,6 +128,8 @@ export class DirectClient implements PilotClientPort {
     this.state={...this.local.client.getSnapshot(),iceServers:[]};this.merge();
   }
   get supportsRoomVisuals(){return this.local.client.supportsRoomVisuals;}
+  get supportsInternetInvites(){return !!this.internet;}
+  private get canResume(){return !!(this.internet||this.options.bridge.resumeSavedRoom);}
   getSnapshot=()=>this.state;
   retryRoomAssets=()=>{this.entries.forEach(e=>e.client.retryRoomAssets());};
   subscribe=(listener:()=>void)=>{this.listeners.add(listener);return()=>{this.listeners.delete(listener);};};
@@ -125,7 +143,7 @@ export class DirectClient implements PilotClientPort {
     const client=entry.client;
     entry.unsub=client.subscribe(()=>{
       if(entry.roomId&&client.getSnapshot().terminalRoomClosure){this.succession.forget(entry.roomId);this.cached.delete(entry.roomId);this.pause(entry);void this.refreshSaved();this.merge();return;}
-      if(entry.roomId&&entry.membership&&client.getSnapshot().status!=='connected'&&(this.options.bridge.resumeSavedRoom||this.succession.plan(entry.roomId)))void this.recoverRoom(entry.roomId);
+      if(entry.roomId&&entry.membership&&client.getSnapshot().status!=='connected'&&(this.canResume||this.succession.plan(entry.roomId)))void this.recoverRoom(entry.roomId);
       if(!entry.frozen&&!entry.migration&&entry.roomId&&['error','closed'].includes(client.getSnapshot().status))this.pause(entry);
       this.merge();
     });
@@ -138,7 +156,7 @@ export class DirectClient implements PilotClientPort {
     if(expiry&&!this.options.bridge.listSavedRooms)entry.expiry=setTimeout(()=>{this.pause(entry);this.merge();},Math.max(0,expiry-Date.now()));
   }
   private convert(entry:Entry,room:RoomRecord):RoomRecord{
-    return {...room,selfId:entry.client.identity.id,...(entry.invitation?{code:entry.invitation,connectionError:entry.migrationError||(entry.frozen?'Transferindo a coordenação…':entry.client.getSnapshot().error)||undefined}:{}),
+    return {...room,selfId:entry.client.identity.id,...(entry.invitation?{code:this.internet?(entry.code??room.code):entry.invitation,connectionError:entry.migrationError||(entry.frozen?'Transferindo a coordenação…':entry.client.getSnapshot().error)||undefined}:{}),
       ...(entry.dormant?{members:[]}:{}),};
   }
   private scopedRooms(entry:Entry){return entry.frozen?[entry.frozen]:entry.client.getSnapshot().rooms.filter(r=>(!entry.roomId||r.id===entry.roomId)&&(entry!==this.local||!this.delegatedLocal.has(r.id)));}
@@ -182,7 +200,7 @@ export class DirectClient implements PilotClientPort {
       this.active=intent.roomId;this.focusIntent=undefined;
     }
     if(!joined.includes(this.active??''))this.active=joined.includes(local.activeRoomId??'')?local.activeRoomId:joined[0]??null;
-    this.state={...local,rooms,joinedRoomIds:joined,activeRoomId:this.active,iceServers:[],revision:(this.state?.revision??0)+1,
+    this.state={...local,rooms,joinedRoomIds:joined,activeRoomId:this.active,iceServers:this.internet?STUN_ONLY_ICE_SERVERS:[],revision:(this.state?.revision??0)+1,
       error:local.error};
     this.listeners.forEach(l=>l());
     this.succession.refreshAssets();
@@ -204,12 +222,12 @@ export class DirectClient implements PilotClientPort {
       }catch{/* Malformed unrelated sessions do not overwrite the local profile. */}
       const legacy=await this.options.bridge.migrateLegacy(proofs);if(legacy)this.local.client.resumeSession?.(legacy.resumeToken,false);
     }
-    await this.local.client.connect();this.merge();
+    await this.local.client.connect();this.internet?.start();this.merge();
     await this.refreshSaved();
     if(this.options.bridge.listSavedRooms&&!this.refreshTimer)this.refreshTimer=setInterval(()=>{void this.refreshSaved().then(()=>{for(const e of this.entries)if(e.roomId&&e.frozen&&e.migrationError&&!e.migration)void this.recoverRoom(e.roomId);}).catch(()=>{});},15_000);
     if(!this.closed&&!this.restored){
       this.restored=true;
-      const latest=this.saved.slice(-maxConnections).reverse();
+      const latest=this.saved.filter(text=>!this.internet||!this.cached.has(inspectInvite(text)?.roomId??'')).slice(-maxConnections).reverse();
       void (async()=>{for(const text of latest){
         if(this.closed)break;
         if(this.saved.includes(text))await this.open(text).catch(()=>{});
@@ -221,9 +239,9 @@ export class DirectClient implements PilotClientPort {
     try{this.storage?.setItem(savedKey,JSON.stringify(this.saved));}catch{/* connection works in memory */}
   }
   private open(text:string):Promise<Entry>{
-    const found=this.entries.find(e=>e.invitation===text&&!e.dormant);if(found)return Promise.resolve(found);
+    const found=this.entries.find(e=>!e.dormant&&(e.invitation===text||(this.internet&&e.code===text&&e.client.getSnapshot().status==='connected')));if(found)return Promise.resolve(found);
     if(this.opening.has(text))return this.opening.get(text)!;
-    if(text.length>8192||!text.startsWith('OLEAF1.'))return Promise.reject(new RoomError('INVALID_CODE','Cole o convite completo OLEAF1 enviado pelo anfitrião.'));
+    if(text.length>8192||(!text.startsWith('OLEAF1.')&&!this.internet))return Promise.reject(new RoomError('INVALID_CODE','Cole o convite completo OLEAF1 enviado pelo anfitrião.'));
     if(this.opening.size>=maxConnections)return Promise.reject(new RoomError('BUSY','Aguarde as conexões atuais.'));
     // Different invite texts may refer to the same native route and resume the same session.
     const pending=this.admission.then(()=>this.admit(text)).catch(error=>{throw directError(error);}).finally(()=>this.opening.delete(text));
@@ -244,9 +262,11 @@ export class DirectClient implements PilotClientPort {
     if(entry.dormant||this.owners.get(id)!==entry)
       throw new RoomError('NOT_FOUND','Esta sala está desconectada. Abra o convite novamente.');
   }
-  private async admit(text:string,redirects=0,expectedRoomId?:string,savedResult?:Awaited<ReturnType<NonNullable<DirectBridge['resumeSavedRoom']>>>):Promise<Entry>{
+  private async admit(text:string,redirects=0,expectedRoomId?:string,savedResult?:DirectRoute):Promise<Entry>{
     this.assertOpen();
-    const result=savedResult??await this.options.bridge.connectInvite(text);
+    const result=savedResult??(this.internet&&!text.startsWith('OLEAF1.')
+      ?await this.internet.connectInvite(text)
+      :await this.options.bridge.connectInvite(text));
     let client:PilotClientPort|undefined;
     try{
       this.assertOpen();
@@ -262,8 +282,8 @@ export class DirectClient implements PilotClientPort {
         this.merge();return existing;
       }
       client=this.create(result.config);
-      if(savedResult?.resumeProof)client.resumeSession?.(savedResult.resumeProof,true);
-      if(existing&&this.succession.authorized(roomId,fingerprint,invitation)){
+      if(result.resumeProof)client.resumeSession?.(result.resumeProof,true);
+      else if(existing&&this.succession.authorized(roomId,fingerprint,invitation)){
         const proof=this.succession.proof(roomId);if(proof)client.resumeSession?.(proof);
       }
       await client.connect();
@@ -314,17 +334,23 @@ export class DirectClient implements PilotClientPort {
       this.merge();return result;
     }
     if(op==='lookup'||op==='join'){
-      const code=typeof value.code==='string'?value.code.trim():'';
+      let code=typeof value.code==='string'?value.code.trim():'';
+      if(this.internet&&!code.startsWith('OLEAF1.'))code=normalizeRoomCode(code);
       const intent:FocusIntent={};
       if(op==='join')this.focusIntent=intent;
       const visible=this.state.rooms.find(room=>room.code===code),cached=[...this.cached.values()].find(room=>room.code===code||room.id===visible?.id);
       const current=visible&&this.owners.get(visible.id);
       let entry:Entry|undefined;
       if(current&&!current.dormant&&current.client.getSnapshot().joinedRoomIds.includes(visible!.id))entry=current;
-      else if(cached&&this.options.bridge.resumeSavedRoom){
-        const saved=await this.options.bridge.resumeSavedRoom(cached.id);
+      else if(this.internet&&current&&current!==this.local&&!current.dormant&&!current.migration&&current.client.getSnapshot().status==='connected')entry=current;
+      else if(cached&&this.canResume){
+        const saved=await this.resumeSavedRoom(cached.id);
         entry=await this.admit(saved.invitation,0,cached.id,saved);
-      }else entry=code.startsWith('OLEAF1.')?await this.open(code):this.entries.find(e=>!e.dormant&&this.scopedRooms(e).some(r=>r.code===code&&this.owners.get(r.id)===e));
+      }else if(code.startsWith('OLEAF1.'))entry=await this.open(code);
+      else {
+        entry=this.entries.find(e=>!e.dormant&&this.scopedRooms(e).some(r=>r.code===code&&this.owners.get(r.id)===e&&(!this.internet||e===this.local||e.client.getSnapshot().status==='connected')));
+        if(!entry&&this.internet)entry=await this.open(code);
+      }
       if(!entry)throw new RoomError('INVALID_CODE','Use o convite completo enviado pelo anfitrião.');
       if(entry.roomId)this.assertCurrent(entry,entry.roomId);
       intent.entry=entry;intent.roomId=entry.roomId;
@@ -368,6 +394,17 @@ export class DirectClient implements PilotClientPort {
   createInvitation=async(roomId:string,address?:string)=>{
     const entry=this.forRoom(roomId);
     if(entry.migration)await entry.migration;
+    if(this.internet&&address===undefined){
+      const code=shortRoomCode(entry.code??this.state.rooms.find(room=>room.id===roomId)?.code??'');
+      if(entry===this.local)await this.internet.publishRoom(roomId,code);
+      else {
+        await this.internet.ensureOnline();
+        const published=await this.options.bridge.connectInternet!({roomId,code});
+        this.release(published.config);
+      }
+      this.assertCurrent(entry,roomId);
+      return code;
+    }
     if(entry!==this.local){
       if(!entry.invitation)throw new RoomError('NOT_ALLOWED','Peça um convite a quem está na sala.');
       try{
@@ -396,8 +433,13 @@ export class DirectClient implements PilotClientPort {
     await this.local.client.setAvatar(data);
     await Promise.allSettled(this.entries.filter(e=>e!==this.local&&!e.dormant).map(e=>e.client.setAvatar(data)));this.merge();
   };
+  private resumeSavedRoom(roomId:string){
+    if(!this.internet)return this.options.bridge.resumeSavedRoom!(roomId);
+    const code=this.owners.get(roomId)?.code??this.cached.get(roomId)?.code??this.state.rooms.find(room=>room.id===roomId)?.code??'';
+    return this.internet.resumeSavedRoom(roomId,shortRoomCode(code));
+  }
   private async resumeDurable(entry:Entry,roomId:string){
-    const result=await this.options.bridge.resumeSavedRoom!(roomId);if(this.closed||entry.dormant){this.release(result.config);return;}
+    const result=await this.resumeSavedRoom(roomId);if(this.closed||entry.dormant){this.release(result.config);return;}
     const next=await this.admit(result.invitation,0,roomId,result);
     const room=next.client.readRoom(await next.client.request('join',{code:result.code}));
     if(room.id!==roomId)throw new RoomError('PROTOCOL','A sala respondeu com outra identidade.');
@@ -406,7 +448,7 @@ export class DirectClient implements PilotClientPort {
   recoverRoom=(roomId:string):Promise<void>=>{
     const entry=this.owners.get(roomId),plan=this.succession.plan(roomId);
     if(entry?.migration)return entry.migration;
-    if(this.options.bridge.resumeSavedRoom&&!plan&&entry&&entry!==this.local&&!entry.dormant&&entry.membership){
+    if(this.canResume&&(this.internet||!plan)&&entry&&entry!==this.local&&!entry.dormant&&entry.membership){
       entry.frozen=this.state.rooms.find(room=>room.id===roomId);entry.migrationError=undefined;
       const migration=this.resumeDurable(entry,roomId).catch(error=>{entry.migrationError=error instanceof Error?error.message:'Não foi possível retomar a sala.';void this.refreshSaved().catch(()=>{});}).finally(()=>{entry.migration=undefined;this.merge();});
       entry.migration=migration;return migration;
@@ -417,7 +459,7 @@ export class DirectClient implements PilotClientPort {
     const abort=new AbortController();entry.migrationAbort=abort;entry.frozen=room;entry.migrationError=undefined;
     entry.unsub();entry.unsignal();entry.unsuccession?.();entry.client.close();this.release(entry.client.config,entry);
     const migration=Promise.resolve().then(()=>this.transfer(entry,plan,abort.signal)).catch(async error=>{
-      if(this.options.bridge.resumeSavedRoom&&!abort.signal.aborted&&!this.closed){try{await this.resumeDurable(entry,roomId);return;}catch(failure){entry.migrationError=failure instanceof Error?failure.message:'Não foi possível retomar a sala.';return;}}
+      if(this.canResume&&!abort.signal.aborted&&!this.closed){try{await this.resumeDurable(entry,roomId);return;}catch(failure){entry.migrationError=failure instanceof Error?failure.message:'Não foi possível retomar a sala.';return;}}
       if(!abort.signal.aborted&&!this.closed)entry.migrationError=error instanceof Error?error.message:'Não foi possível transferir a coordenação.';
     }).finally(()=>{if(entry.migration===migration){entry.migration=undefined;this.merge();}});
     entry.migration=migration;this.merge();return migration;
@@ -500,6 +542,7 @@ export class DirectClient implements PilotClientPort {
   close=()=>{
     if(this.closed)return;
     this.closed=true;this.focusIntent=undefined;this.succession.close();
+    this.internet?.close();
     if(this.refreshTimer)clearInterval(this.refreshTimer);
     this.entries.forEach(e=>{
       if(e===this.local){e.unsub();e.unsignal();e.client.close();}
