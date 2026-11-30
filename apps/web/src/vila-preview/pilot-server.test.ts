@@ -112,7 +112,7 @@ class Client {
   }
 
   sendOversizedFrame() {
-    this.socket.send("a".repeat(128 * 1024 + 1));
+    this.socket.send("a".repeat(2 * 1024 * 1024 + 1));
   }
 
   async close() {

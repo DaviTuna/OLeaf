@@ -14,7 +14,7 @@ export class RemoteRoomService implements RoomService {
   }
   async create(input: RoomInput) {
     await this.checkVisuals(input);
-    return this.client.readRoom(await this.client.request("create", input));
+    return this.client.readRoom(await this.client.request("create", {...input, join:false}));
   }
   async lookup(code: string) {
     return this.client.readRoom(await this.client.request("lookup", { code }));

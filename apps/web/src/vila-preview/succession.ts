@@ -1,5 +1,6 @@
 import {normalizeRoomCode,readRoomVisualData,validateRoomInput,type Person,type RoomRecord} from './rooms';
-export type SuccessionMember={identity:Person&{id:string};connectionId:string;media:{sharing?:boolean;sourceName?:string;streamId?:string;cameraSharing?:boolean;cameraStreamId?:string};tokenHash:string;publicKey?:string};
+type Admission={action:'admit';roomId:string;memberId:string;memberKey:string;tokenHash:string;publicKey:string;signature:string};
+export type SuccessionMember={identity:Person&{id:string};connectionId:string;media:{sharing?:boolean;sourceName?:string;streamId?:string;cameraSharing?:boolean;cameraStreamId?:string};tokenHash:string;publicKey?:string;admission?:Admission};
 export type SuccessionState={v:1;roomId:string;term:number;revision:number;coordinatorId:string;ownerTokenHash:string;stateId:string;room:RoomRecord;grant:{roomId:string;code:string;token:string;expiresAt:number};members:SuccessionMember[];candidates:{peerId:string;invitation:string}[];successorId?:string;delegated?:true;authority?:{action:'room';room:RoomRecord;publicKey:string;signature:string}};
 export type PreparedSuccession={roomId:string;peerId:string;invitation:string;stateId:string};
 export type ActivatedSuccession={roomId:string;peerId:string;invitation:string};
@@ -23,7 +24,9 @@ export function readSuccession(value:unknown):SuccessionState|null{
    for(const k of ['sharing','cameraSharing'] as const){if(m.media?.[k]!==undefined){if(typeof m.media[k]!=='boolean')return null;media[k]=m.media[k];}}
    for(const k of ['sourceName','streamId','cameraStreamId'] as const){if(m.media?.[k]!==undefined){if(typeof m.media[k]!=='string'||m.media[k]!.length>(k==='sourceName'?160:128))return null;media[k]=m.media[k];}}
    if(m.publicKey!==undefined&&(!text(m.publicKey,80)||m.publicKey.length!==59))return null;
-   ids.add(p.id);proofs.add(m.tokenHash);members.push({identity:{id:p.id,name:p.name,initials:p.initials,color:p.color,...(p.avatarId?{avatarId:p.avatarId}:{})},connectionId:m.connectionId,tokenHash:m.tokenHash,media,...(m.publicKey?{publicKey:m.publicKey}:{})});
+   const cert=m.admission;
+   if(cert&&(cert.action!=='admit'||cert.roomId!==s.roomId||cert.memberId!==p.id||cert.memberKey!==m.publicKey||cert.tokenHash!==m.tokenHash||!text(cert.publicKey,59)||!text(cert.signature,86)))return null;
+   ids.add(p.id);proofs.add(m.tokenHash);members.push({identity:{id:p.id,name:p.name,initials:p.initials,color:p.color,...(p.avatarId?{avatarId:p.avatarId}:{})},connectionId:m.connectionId,tokenHash:m.tokenHash,media,...(m.publicKey?{publicKey:m.publicKey}:{}),...(cert?{admission:cert}:{})});
   }
   const peers=new Set<string>(),candidates:SuccessionState['candidates']=[];
   for(const c of s.candidates){if(!ids.has(c.peerId)||peers.has(c.peerId)||!text(c.invitation,4096)||!c.invitation.startsWith('OLEAF1.'))return null;peers.add(c.peerId);candidates.push({peerId:c.peerId,invitation:c.invitation});}

@@ -6,13 +6,11 @@ export class AnchoredMenuMotion {
   constructor(private node: HTMLElement, private opener: HTMLElement, private enabled: boolean) {}
   private collapsed() {
     const target = this.node.getBoundingClientRect(), origin = this.opener.getBoundingClientRect();
-    return {opacity: 0, transform: target.width && target.height
-      ? `translate(${origin.left-target.left}px, ${origin.top-target.top}px) scale(${origin.width/target.width}, ${origin.height/target.height})`
-      : 'translateY(5px) scale(.98)'};
+    return {opacity: 0, transform: `translateY(${origin.top>target.top?6:-6}px) scale(.98)`};
   }
   open() {
     if (!this.enabled || this.disposed) return;
-    void this.play([this.collapsed(), {opacity: 1, transform: 'none'}], 230, false);
+    void this.play([this.collapsed(), {opacity: 1, transform: 'none'}], 180, false);
   }
   close(): Promise<boolean> {
     if (this.disposed) return Promise.resolve(false);
@@ -21,7 +19,7 @@ export class AnchoredMenuMotion {
     const current = getComputedStyle(this.node);
     const from = {opacity: current.opacity, transform: current.transform};
     this.active?.cancel();this.active = null;
-    return this.play([from, this.collapsed()], 150, true);
+    return this.play([from, this.collapsed()], 120, true);
   }
   setEnabled(enabled: boolean) {
     this.enabled = enabled;

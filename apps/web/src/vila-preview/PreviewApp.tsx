@@ -1,7 +1,6 @@
 import {
   useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -10,20 +9,23 @@ import {
 import {
   Check,
   DoorOpen,
+  House,
   LayoutGrid,
   Plus,
-  Settings2,
+  Settings,
   Square,
   X,
 } from "lucide-react";
 import {
   defaultPreferences,
-  loadPreferences,
-  makeAccentPalette,
+  loadStartupPreferences,
+  getAppearance,
+  applyAppearance,
   savePreferences,
   type Preferences,
 } from "./appearance";
 import { Avatar } from "./components";
+import {motionAllowed,uiMotion} from './layout-motion';
 import { RoomsView } from "./RoomsView";
 import { roomIcon } from "./room-icons";
 import { CallView, type PlayerItem } from "./CallView";
@@ -40,7 +42,6 @@ import { RoomVisual } from "./RoomVisual";
 import { RoomMenu } from "./RoomMenu";
 import {
   usePersonalRooms,
-  saveRoomVisual,
   roomAccentStyle,
   type RoomVisualData,
 } from "./room-personalization";
@@ -70,13 +71,21 @@ import {
 } from "./playback";
 import { AudioSurface } from "./AudioSurface";
 import {ConnectionHelp} from './ConnectionHelp';
-import {shouldShowConnectionHelp,saveConnectionHelpState} from './connection-help-state';
+import {saveConnectionHelpState} from './connection-help-state';
+import {HomeView} from "./HomeView";
+import {FirstUse} from "./FirstUse";
+import {firstUseComplete,markFirstUseComplete,loadLocalName,saveLocalName} from "./first-use";
+import {readRoomImageSource} from "./room-image-crop";
+import {BannerMigration} from "./banner-migration";
 declare global {
   interface Window {
     vilaPilot?: { getConfig(): Promise<PilotConfig | null> };
     oleafDirect?:DirectBridge;
     vilaWindow?: {
       platform?: string;
+      copyInvitation?(text: string): Promise<void>;
+      onVisibilityChanged?(listener:(visible:boolean)=>void):()=>void;
+      openCreatorInstagram?(): Promise<void>;
       appearance(theme: string): Promise<void>;
       authorizeMini?(): Promise<void>;
       trayStatus?(status: {
@@ -85,12 +94,14 @@ declare global {
         camera: boolean;
         roomName?: string;
         audio?: boolean;
+        animations?: boolean;
+        appearance?: {theme:string;accent:string;onAccent:string};
       }): Promise<void>;
       onTrayCommand?(listener: (action: string) => void): () => void;
     };
   }
 }
-type Page = "rooms" | "call" | "settings";
+type Page = "home" | "rooms" | "call" | "settings";
 type Anchor = { origin: DOMRect; opener: HTMLButtonElement };
 type Panel =
   | RoomPanel
@@ -158,10 +169,12 @@ export function PreviewApp() {
 function OLeafApp({ config }: { config: PilotConfig | null }) {
   const [pilot] = useState(() => (config ? config.direct && window.oleafDirect ? new DirectClient(config,{bridge:window.oleafDirect}) : new PilotClient(config) : null)),
     [peers] = useState(() => (pilot ? new PeerSession(pilot) : null));
-  const network = useSyncExternalStore(
+  const networkState = useSyncExternalStore(
     pilot?.subscribe ?? noopSubscribe,
     pilot?.getSnapshot ?? getOfflineNetwork,
   );
+  const [localName,setLocalName]=useState(()=>loadLocalName(localStorage));
+  const network=pilot?networkState:{...networkState,name:localName};
   const media = useSyncExternalStore(
     peers?.subscribe ?? noopSubscribe,
     peers?.getSnapshot ?? getOfflineMedia,
@@ -207,28 +220,53 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
     ),
     rooms = usePersonalRooms(roomState.rooms);
   const [previewRoomId, setPreviewRoomId] = useState<string | null>(null);
+  const migratedBanners=useRef(new BannerMigration());
+  useEffect(()=>{
+    if(roomState.status!=="ready"||roomState.busy)return;
+    let cancelled=false;
+    const migrate=async()=>{
+      for(const room of rooms){
+        if(cancelled)return;
+        if(!room.canManage||!room.visual?.banner||room.visual.bannerFraming)continue;
+        const key=room.id+":"+(room.visual.bannerId??room.visual.banner);
+        if(!migratedBanners.current.shouldTry(key))continue;
+        try{
+          const saved=await migratedBanners.current.read(key,()=>readRoomImageSource(room.visual.banner!));
+          if(cancelled)return;
+          if(!saved){migratedBanners.current.complete(key);continue;}
+          const current=roomController.getSnapshot().rooms.find(value=>value.id===room.id);
+          if(saved.source!==room.visual.banner&&current?.canManage&&(current.visual?.banner??room.visual.banner)===room.visual.banner&&!current.visual?.bannerFraming){
+            await roomController.update(room.id,{name:current.name,description:current.description,kind:current.kind,visual:{...room.visual,...current.visual,banner:saved.source,bannerId:undefined,bannerFraming:saved.framing}});
+            migratedBanners.current.complete(key);
+          }
+        }catch{migratedBanners.current.failed(key); /* Preserve the last valid signed room. */ }
+      }
+    };
+    void migrate();return()=>{cancelled=true;};
+  },[roomState.status,roomState.busy,rooms,roomController]);
   const pageSurface = useRef<HTMLDivElement>(null);
+  const pageAnimation = useRef<Animation|null>(null);
+  const outgoingPage = useRef<{node:HTMLElement;animation?:Animation}|null>(null);
+  const pageScroll = useRef(new Map<Page,number>());
+  const pageRef = useRef<Page>('home');
+  const surfacePage = useRef<Page>('home');
+  const [roomsQuery,setRoomsQuery] = useState('');
   const helpOpener=useRef<HTMLElement|null>(null);
-  const [connectionHelpOpen,setConnectionHelpOpen]=useState(()=>{
-    try{return shouldShowConnectionHelp(localStorage);}catch{return false;}
-  });
-  const pendingFirstUse=useRef(connectionHelpOpen);
-  useEffect(()=>{if(pendingFirstUse.current)try{saveConnectionHelpState(localStorage,'pending');}catch{}},[]);
+  const [connectionHelpOpen,setConnectionHelpOpen]=useState(false);
+  const [firstUse,setFirstUse]=useState(()=>!firstUseComplete(localStorage));
+  const [tourReplay,setTourReplay]=useState(false);
   const [mirror, setMirror] = useState(() => loadCameraPreferences().mirror);
-  const [page, setPage] = useState<Page>("rooms"),
+  const [page, commitPage] = useState<Page>("home"),
     [panel, setPanel] = useState<Panel>(null);
   const [preferences, setPreferences] = useState<Preferences>(() => {
     try {
-      return loadPreferences(localStorage);
+      return loadStartupPreferences(localStorage);
     } catch {
       return { ...defaultPreferences };
     }
   });
   const [accentDraft, setAccentDraft] = useState<string | null | undefined>(
       undefined,
-    ),
-    [systemDark, setSystemDark] = useState(
-      () => matchMedia("(prefers-color-scheme: dark)").matches,
     ),
     [reduced, setReduced] = useState(
       () => matchMedia("(prefers-reduced-motion: reduce)").matches,
@@ -243,8 +281,7 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
   const receivedShares = media.shares.filter(
     (s) =>
       !!s.roomId &&
-      roomState.joinedRoomIds.includes(s.roomId) &&
-      (!pilot || network.status === "connected"),
+      roomState.joinedRoomIds.includes(s.roomId),
   );
   const miniItem: PlayerItem | undefined =
     miniTarget === "local-screen" && captureState.stream
@@ -337,25 +374,45 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
     panel && "roomId" in panel
       ? rooms.find((r) => r.id === panel.roomId)
       : undefined;
-  useEffect(() => {
-    if(!motion || !pageSurface.current) return;
-    const animation=pageSurface.current.animate([{opacity:.3,transform:"translateY(8px)"},{opacity:1,transform:"none"}],{duration:230,easing:"cubic-bezier(.16,1,.3,1)"});
-    return ()=>animation.cancel();
+  function setPage(next:Page) {
+    if(next===pageRef.current)return;
+    const node=pageSurface.current,main=node?.parentElement;
+    if(main)pageScroll.current.set(pageRef.current,main.scrollTop);
+    outgoingPage.current?.animation?.cancel();outgoingPage.current?.node.remove();outgoingPage.current=null;
+    // Only non-media presentation is snapshotted. Never duplicate players,
+    // tracks, canvas surfaces or their decoding/rendering work for a fade.
+    if(node && motionAllowed() && !node.querySelector('video,audio,canvas,iframe')) {
+      const box=node.getBoundingClientRect(),ghost=node.cloneNode(true) as HTMLElement;
+      ghost.dataset.pageExit='';ghost.inert=true;ghost.setAttribute('aria-hidden','true');
+      for(const el of [ghost,...ghost.querySelectorAll<HTMLElement>('*')]){
+        el.removeAttribute('id');el.style.setProperty('animation','none','important');el.style.setProperty('transition','none','important');
+      }
+      Object.assign(ghost.style,{position:'fixed',left:`${box.left}px`,top:`${box.top}px`,width:`${box.width}px`,height:`${box.height}px`,minHeight:'0',margin:'0',pointerEvents:'none',zIndex:'30',opacity:getComputedStyle(node).opacity});
+      main?.append(ghost);outgoingPage.current={node:ghost};
+    }
+    pageRef.current=next;commitPage(next);
+  }
+  useLayoutEffect(() => {
+    const node=pageSurface.current;if(!node)return;
+    if(surfacePage.current!==page){if(node.parentElement)node.parentElement.scrollTop=pageScroll.current.get(page)??0;surfacePage.current=page;}
+    const outgoing=outgoingPage.current;
+    if(outgoing){
+      if(!motion || !motionAllowed()){outgoing.node.remove();outgoingPage.current=null;}
+      else if(!outgoing.animation){
+        const animation=outgoing.node.animate([{opacity:outgoing.node.style.opacity||1},{opacity:0}],{duration:uiMotion.menu,easing:uiMotion.easing});outgoing.animation=animation;
+        void animation.finished.catch(()=>{}).finally(()=>{outgoing.node.remove();if(outgoingPage.current===outgoing)outgoingPage.current=null;});
+      }
+    }
+    const previous=pageAnimation.current;
+    const frame=previous?{opacity:getComputedStyle(node).opacity,transform:getComputedStyle(node).transform}:{opacity:.35,transform:'translateY(7px)'};
+    previous?.cancel();pageAnimation.current=null;
+    if(!motion || !motionAllowed() || typeof node.animate!=='function')return;
+    const animation=node.animate([frame,{opacity:1,transform:'none'}],{duration:uiMotion.panel,easing:uiMotion.easing,fill:'both'});
+    pageAnimation.current=animation;
+    void animation.finished.catch(()=>{}).finally(()=>{if(pageAnimation.current===animation){pageAnimation.current=null;animation.cancel();}});
   },[page,previewRoomId,activeRoom?.id,motion]);
-  const theme =
-    preferences.theme === "system"
-      ? systemDark
-        ? "dark"
-        : "light"
-      : preferences.theme;
-  const palette = useMemo(
-    () =>
-      makeAccentPalette(
-        accentDraft === undefined ? preferences.accent : accentDraft,
-        theme,
-      ),
-    [theme, preferences.accent, accentDraft],
-  );
+  useEffect(()=>()=>{pageAnimation.current?.cancel();outgoingPage.current?.animation?.cancel();outgoingPage.current?.node.remove();},[]);
+  const theme = preferences.theme;
   const toast = (text: string) => setNotice({ text, id: Date.now() });
   const joined = (id: string) => {
     const state = roomController.getSnapshot();
@@ -414,21 +471,24 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
     );
   }, [peers, cameraState.stream, cameraRoom, publishedCamera]);
   useEffect(() => {
-    if (screenRoom && !joined(screenRoom)) {
+    const membership = roomState.joinedRoomIds;
+    if (screenRoom && !membership.includes(screenRoom)) {
       capture.stop();
       setScreenRoom(null);
+      setPublishedScreen(null);
     }
-    if (cameraRoom && !joined(cameraRoom)) {
+    if (cameraRoom && !membership.includes(cameraRoom)) {
       camera.stop();
       setCameraRoom(null);
+      setPublishedCamera(null);
     }
     if (
       panel &&
       (panel.kind === "share" || panel.kind === "camera") &&
-      !joined(panel.roomId)
+      !membership.includes(panel.roomId)
     )
       setPanel(null);
-  }, [roomState.joinedRoomIds, network.status, screenRoom, cameraRoom]);
+  }, [roomState.joinedRoomIds, screenRoom, cameraRoom, panel, capture, camera]);
   useEffect(() => {
     document.getElementById("main-content")?.focus({ preventScroll: true });
   }, [page]);
@@ -447,36 +507,24 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
     };
   }, [capture, camera, peers, pilot]);
   useEffect(() => {
-    const dark = matchMedia("(prefers-color-scheme: dark)"),
-      reduce = matchMedia("(prefers-reduced-motion: reduce)");
-    const d = () => setSystemDark(dark.matches),
-      r = () => setReduced(reduce.matches);
-    dark.addEventListener("change", d);
+    const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+    const r = () => setReduced(reduce.matches);
     reduce.addEventListener("change", r);
     const visible = () =>
       document.documentElement.classList.toggle("paused", document.hidden);
     document.addEventListener("visibilitychange", visible);
     visible();
     return () => {
-      dark.removeEventListener("change", d);
       reduce.removeEventListener("change", r);
       document.removeEventListener("visibilitychange", visible);
     };
   }, []);
   useLayoutEffect(() => {
     const root = document.documentElement;
-    root.dataset.theme = theme;
+    applyAppearance(preferences, accentDraft);
     root.classList.toggle("no-anim", !motion);
-    for (const [k, v] of Object.entries({
-      "--gold": palette.color,
-      "--gold-hover": palette.hover,
-      "--on-gold": palette.ink,
-      "--gold-soft": palette.soft,
-      "--gold-line": palette.line,
-    }))
-      root.style.setProperty(k, v);
-    void window.vilaWindow?.appearance(theme).catch(() => {});
-  }, [theme, motion, palette]);
+  }, [theme, motion, preferences, accentDraft]);
+  useEffect(()=>{void window.vilaWindow?.appearance(theme).catch(()=>{});},[theme]);
   useEffect(() => {
     try {
       setStorageError(!savePreferences(localStorage, preferences));
@@ -628,7 +676,7 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
   };
   const saveRoom = async (input: RoomInput, visual: RoomVisualData) => {
     const before = panel?.kind === "edit" ? panelRoom?.visual ?? {} : {};
-    const fingerprint = (v: RoomVisualData) => JSON.stringify([(v.color??"").toUpperCase(),v.icon??"",v.image??null,v.banner??null,v.imageId??null,v.bannerId??null]);
+    const fingerprint = (v: RoomVisualData) => JSON.stringify([(v.color??"").toUpperCase(),v.icon??"",v.image??null,v.banner??null,v.imageId??null,v.bannerId??null,v.bannerFraming??null]);
     const unchangedLegacy = pilot && !pilot.supportsRoomVisuals && fingerprint(before) === fingerprint(visual);
     input = {...input};delete input.visual;
     if(!unchangedLegacy) input.visual = visual;
@@ -640,18 +688,13 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
       const created = await roomController.create(input);
       savedId = created.id;
       setPreviewRoomId(null);
-      playAppSound("join", preferences.sounds);
-      setPage("call");
-      toast("Sala criada e aberta.");
+      setRoomsQuery('');
+      setPage("rooms");
+      toast("Sala criada.");
     }
-    try {
-      saveRoomVisual(savedId, visual);
-      if (panel?.kind === "edit") toast("Alterações salvas.");
-    } catch {
-      toast(
-        "Sala salva. Não foi possível guardar a aparência neste dispositivo.",
-      );
-    }
+    // The authoritative service already persisted the shared source/metadata.
+    // Do not duplicate whole banners in quota-limited legacy localStorage.
+    if (panel?.kind === "edit") toast("Alterações salvas.");
   };
   const joinCode = async (code: string) => {
     const room = await roomController.lookup(code);
@@ -690,9 +733,11 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
         camera: !!cameraState.stream,
         roomName: rooms.find(r=>r.id===trayRoom.current)?.name,
         audio: !!captureState.stream?.getAudioTracks().length,
+        animations: motion,
+        appearance: {theme:preferences.theme,accent:getAppearance(preferences,accentDraft).color,onAccent:getAppearance(preferences,accentDraft).ink},
       })
       .catch(() => {});
-  }, [roomState.joinedRoomIds.length, captureState.stream, cameraState.stream, screenRoom, cameraRoom, rooms]);
+  }, [roomState.joinedRoomIds.length, captureState.stream, cameraState.stream, screenRoom, cameraRoom, rooms,motion,preferences,accentDraft]);
   useEffect(
     () =>
       window.vilaWindow?.onTrayCommand?.((action) => {
@@ -745,7 +790,7 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
         };
   return (
     <div className="v-app" data-capturing={!!captureState.stream}>
-      <div className="v-background" inert={connectionHelpOpen || panel !== null && panel.kind !== 'camera' && !document.fullscreenElement}>
+      <div className="v-background" inert={firstUse || connectionHelpOpen || panel !== null && panel.kind !== 'camera' && !document.fullscreenElement}>
         <div className="v-titlebar">
           <LeafMark />
           <strong>OLeaf</strong>
@@ -755,6 +800,7 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
             <div className="v-sidebar-top">
               <span className="v-nav-category">Seu espaço</span>
               <nav aria-label="Navegação principal">
+                <button className={page==="home"?"active":""} onClick={()=>navigate("home")} aria-current={page==="home"?"page":undefined}><House size={18}/><span>Início</span></button>
                 <button
                   className={page === "rooms" ? "active" : ""}
                   onClick={() => navigate("rooms")}
@@ -833,28 +879,20 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
                   onLeave={(room) => void leaveRoom(room.id)}
                 />
               )}
-              <button
-                className={
-                  "v-settings-nav " + (page === "settings" ? "active" : "")
-                }
-                onClick={() => navigate("settings")}
-              >
-                <Settings2 size={17} />
-                Configurações
-              </button>
-              <button
-                className="v-local-profile o-profile-link"
-                onClick={() => navigate("settings")}
-              >
+              <div className="v-local-profile o-profile-bar">
                 <Avatar person={localPerson} small />
                 <span>{network.name}</span>
-              </button>
+                <button className={"v-icon-button profile-settings "+(page==="settings"?"active":"")} aria-label="Configurações" aria-current={page==="settings"?"page":undefined} onClick={()=>navigate("settings")}><Settings size={19}/></button>
+              </div>
             </div>
           </aside>
           <main className="v-main" id="main-content" tabIndex={-1}>
-            <div ref={pageSurface} className={"v-page " + (page === "call" ? "o-call-page" : "")}>
+            <div ref={pageSurface} className={"v-page " + (page === "call" ? "o-call-page" : page === "rooms" ? "o-rooms-page" : "")}>
+              {page==="home"&&<HomeView name={network.name} rooms={rooms.filter(r=>roomState.joinedRoomIds.includes(r.id))} busy={roomState.status!=="ready"||!!roomState.busy} onRoom={previewRoom} onRooms={()=>navigate("rooms")} onCreate={e=>openRoomPanel("create",e)} onInvitation={async code=>{await joinCode(code);}} onTour={()=>{setTourReplay(true);setFirstUse(true);}}/>}
               {page === "rooms" && (
                 <RoomsView
+                  query={roomsQuery}
+                  onQuery={setRoomsQuery}
                   onCopyInvite={pilot instanceof DirectClient ? id=>pilot.createInvitation(id) : undefined}
                   rooms={rooms}
                   selected={roomState.selectedRoomId}
@@ -878,7 +916,7 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
                 <CallView
                   key={activeRoom?.id}
                   room={activeRoom}
-                  joined={!previewRoomId && !!activeRoom && joined(activeRoom.id)}
+                  joined={!previewRoomId && !!activeRoom && roomState.joinedRoomIds.includes(activeRoom.id)}
                   alreadyJoined={!!activeRoom && joined(activeRoom.id)}
                   onEnter={(e) => {
                     if (activeRoom) joinRoom(activeRoom, e);
@@ -897,7 +935,12 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
                   media={
                     pilot ? { ...media, shares: receivedShares } : undefined
                   }
-                  onRetryMedia={async (peerId) => { if(activeRoom){if(pilot instanceof DirectClient)await pilot.recoverRoom(activeRoom.id);await peers?.retry(activeRoom.id,peerId);} }}
+                  onRetryMedia={async (peerId) => {
+                    if (activeRoom) await peers?.retry(activeRoom.id, peerId);
+                  }}
+                  onRetryCoordination={async () => {
+                    if (activeRoom && pilot instanceof DirectClient) await pilot.recoverRoom(activeRoom.id);
+                  }}
                   onWatching={peers?.setWatching}
                   selfId={activeRoom?.selfId ?? pilot?.identity.id}
                   onDiagnose={peers?.diagnose}
@@ -1033,6 +1076,10 @@ function OLeafApp({ config }: { config: PilotConfig | null }) {
         />
       )}
       {mini.portal}
+      {firstUse&&<FirstUse name={network.name} platform={window.vilaWindow?.platform} motion={motion} sounds={preferences.sounds} onStep={step=>{if(step===3)navigate("rooms");else if(step>=2&&step<=5)navigate("home");}} onName={async name=>{if(pilot)await pilot.setName(name);else {if(!saveLocalName(localStorage,name))throw Error("Não foi possível salvar seu nome neste computador.");setLocalName(name);}}} onCancel={tourReplay?()=>{setFirstUse(false);setTourReplay(false);navigate("home");requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>(".home-tour")?.focus());}:undefined} onComplete={()=>{
+        if(!markFirstUseComplete(localStorage))return false;
+        setFirstUse(false);setTourReplay(false);navigate("home");requestAnimationFrame(()=>document.getElementById("main-content")?.focus());return true;
+      }}/>}
       {connectionHelpOpen&&<ConnectionHelp platform={window.vilaWindow?.platform} motion={motion} returnFocus={helpOpener.current??undefined} onClose={()=>{
         try{saveConnectionHelpState(localStorage,'seen');}catch{}
         setConnectionHelpOpen(false);

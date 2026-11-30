@@ -1,0 +1,7 @@
+{
+  "asset": "forest.jpg",
+  "created": "2026-11-27",
+  "method": "Built-in ImageGen; approved installer preview used as edit reference. JPEG packaging conversion only.",
+  "purpose": "Full-bleed production background behind real WPF controls",
+  "prompt": "Preserve approved emerald forest, sunbeams, moss, dark right-half continuous gradient, fireflies and bottom light curve. Remove all typography, logos, UI controls and outer frame. No visible column split. Full-bleed rectangular background."
+}

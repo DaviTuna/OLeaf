@@ -3,7 +3,6 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {spawnSync}=require('node:child_process'),{createRequire}=require('node:module');
 const {assertMacHost,macInstallerConfiguration,validateMacApplication}=require('./oleaf-mac-release.cjs');
 const {releaseVersion,requiredApplicationFiles}=require('./oleaf-release.cjs');
-const {exportSource}=require('./export-oleaf-source.cjs');
 const root=path.resolve(__dirname,'..');
 function run(command,args,{cwd=root,env={},capture=false}={}) {
   const result=spawnSync(command,args,{cwd,env:{...process.env,...env},encoding:'utf8',stdio:capture?'pipe':'inherit',shell:false,windowsHide:true});
@@ -44,13 +43,11 @@ async function main() {
     fs.chmodSync(helper,0o755);
     run(helper,['--self-test']);
     run('lipo',[helper,'-verify_arch','arm64']);
-    const source=path.join(temporary,'Codigo-fonte');
-    exportSource(root,source);
     const output=path.join(temporary,'output');
     const desktop=path.join(root,'apps/desktop'),desktopRequire=createRequire(path.join(desktop,'package.json'));
     const {build,Platform,Arch}=desktopRequire('electron-builder');
     await build({projectDir:desktop,targets:Platform.MAC.createTarget(['dir'],Arch.arm64),
-      config:macInstallerConfiguration(root,{output,application,signed,source}),publish:'never'});
+      config:macInstallerConfiguration(root,{output,application,signed}),publish:'never'});
     const bundle=path.join(output,'mac-arm64/OLeaf.app');
     validateMacApplication(bundle,version);
     const plist=JSON.parse(run('plutil',['-convert','json','-o','-',path.join(bundle,'Contents/Info.plist')],{capture:true}));
@@ -74,9 +71,13 @@ async function main() {
     run('ditto',[bundle,path.join(imageRoot,'OLeaf.app')]);
     fs.symlinkSync('/Applications',path.join(imageRoot,'Aplicativos'));
     fs.writeFileSync(path.join(imageRoot,'LEIA-ME.txt'),
-      'Arraste OLeaf para Aplicativos e abra o aplicativo.\nAutorize a gravação de tela/áudio quando o macOS solicitar.\n'+
+      `OLeaf ${version} — Apple Silicon (arm64), macOS 14.2 ou mais recente.\nArraste OLeaf para Aplicativos e abra o aplicativo.\nAutorize a gravação de tela/áudio quando o macOS solicitar.\n`+
       (signed?'Aplicativo assinado e notarizado.\n':'Compilação experimental com assinatura ad-hoc, sem notarização Apple. O macOS pode exigir Abrir Mesmo Assim em Privacidade e Segurança.\n')+
       'Não instale compiladores, drivers ou pacotes de desenvolvimento.\n');
+    const sourceCommit=/^[a-f0-9]{40}$/.test(process.env.GITHUB_SHA||'')?'/tree/'+process.env.GITHUB_SHA:'';
+    fs.writeFileSync(path.join(imageRoot,'FONTE-E-LICENCAS.txt'),
+      'Código-fonte distribuído separadamente: https://github.com/DaviTuna/OLeaf'+sourceCommit+'\n'+
+      'As licenças e atribuições estão incluídas no aplicativo. O DMG não contém a árvore de código-fonte.\n');
     const name=`OLeaf-${version}-macOS-arm64${signed?'':'-EXPERIMENTAL'}.dmg`,image=path.join(temporary,name);
     run('hdiutil',['create','-volname','OLeaf','-srcfolder',imageRoot,'-ov','-format','UDZO',image]);
     run('hdiutil',['verify',image]);
@@ -90,7 +91,7 @@ async function main() {
     const release=path.join(desktop,'release');
     fs.mkdirSync(release,{recursive:true});
     fs.copyFileSync(image,path.join(release,name));
-    const receipt={version,platform:'darwin',arch:'arm64',signed,notarized:signed,configured:false,connectionMode:'direct',artifacts:[name],
+    const receipt={version,platform:'darwin',arch:'arm64',signed,notarized:signed,sourceSeparate:true,configured:false,connectionMode:'direct',artifacts:[name],
       verification:{swiftPolicy:true,arm64:true,codesign:true,entrypoint:true,packagedExecutable:true,diskImage:true,mountedPayload:true,interactiveScreenAudio:false}};
     fs.writeFileSync(path.join(release,'oleaf-mac-release.json'),JSON.stringify(receipt,null,2));
     console.log(JSON.stringify(receipt));

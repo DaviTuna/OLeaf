@@ -103,7 +103,7 @@ function saveRelease(release, artifacts, {version, staging, manifest}) {
   return receipt;
 }
 
-async function main() {
+async function legacyNsisBuild() {
   if (process.platform !== 'win32' || process.arch !== 'x64' || process.argv.includes('--linux')) {
     throw new Error('O instalador OLeaf atual suporta Windows x64.');
   }
@@ -142,6 +142,6 @@ async function main() {
   }
 }
 
-if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
+if (require.main === module) require('./package-oleaf-offline.cjs').main().catch(error => { console.error(error.message); process.exitCode = 1; });
 
 module.exports = {validateInstallerArtifacts, withShortNsisTemplates};

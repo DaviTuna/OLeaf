@@ -1,0 +1,5 @@
+{
+  "version": "26.06",
+  "extractor": {"url": "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe", "sha256": "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc"},
+  "source": {"url": "https://github.com/ip7z/7zip/releases/download/26.06/7z2606-src.7z", "sha256": "e0364d39e8208557d939472c9a12d02ed1c12f45ca402e3b408bcaa63b36dd93"}
+}

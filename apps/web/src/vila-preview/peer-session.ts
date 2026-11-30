@@ -58,6 +58,8 @@ type Context = {
   pendingStops: Map<string, { sources: Set<string> }>;
   closedControls: Set<string>;
   sent: Map<string, string>;
+  missingVideoTimers: Map<string, ReturnType<typeof setTimeout>>;
+  peerRecoveryUntil: Map<string, number>;
   generation: number;
   pruneTimer?: ReturnType<typeof setTimeout>;
 };
@@ -65,9 +67,11 @@ type RoomQueue = {
   roomId: string;
   tail: Promise<void>;
   pendingReconcile?: Promise<void>;
+  pendingRetries?: Map<string | undefined, Promise<void>>;
   recoveryTimer?: ReturnType<typeof setTimeout>;
   recoveryAttempts?: number;
 };
+const MEDIA_RECOVERY_GRACE_MS = 10_000;
 const sourceKey = (publisher: string, kind: string, stream: string) => JSON.stringify([publisher, kind, stream]);
 function readSourceKeys(values: unknown): Set<string> | undefined {
   if (!Array.isArray(values) || values.length > 64) return;
@@ -107,7 +111,7 @@ export class PeerSession {
   private failures = new Map<string, Map<string, string>>();
   private roomError(roomId: string, error: string, operation = "connection") {
     const failures = this.failures.get(roomId) ?? new Map<string, string>();
-    if (error && (operation.startsWith("peer:") || operation.startsWith("admission:"))) {
+    if (error && /^(peer|admission|path):/.test(operation)) {
       const id = operation.slice(operation.indexOf(":") + 1);
       const member = this.rooms().find(room => room.id === roomId)?.members?.find(p => p.id === id);
       if (member?.name) error = member.name.slice(0, 80) + " — " + error;
@@ -119,9 +123,12 @@ export class PeerSession {
     this.publish({ errorsByRoom, error: Object.values(errorsByRoom).find(Boolean) ?? "" });
     const queue = this.queues.get(roomId);
     if (queue) {
-      if (error) this.scheduleRoomRecovery(queue);
-      else if (!failures.size) this.cancelRoomRecovery(queue);
+      if (error && !operation.startsWith("path:")) this.scheduleRoomRecovery(queue);
+      else if (!this.hasRetryableFailure(roomId)) this.cancelRoomRecovery(queue);
     }
+  }
+  private hasRetryableFailure(roomId: string) {
+    return [...(this.failures.get(roomId)?.keys() ?? [])].some(key => !key.startsWith("path:"));
   }
   private cancelRoomRecovery(queue: RoomQueue) {
     if (queue.recoveryTimer) clearTimeout(queue.recoveryTimer);
@@ -133,11 +140,11 @@ export class PeerSession {
     const delay = Math.min(15_000, 1_000 * 2 ** Math.min(queue.recoveryAttempts ?? 0, 4));
     const timer = setTimeout(() => {
       queue.recoveryTimer = undefined;
-      if (!this.isCurrent(queue) || !this.failures.get(queue.roomId)?.size) return;
+      if (!this.isCurrent(queue) || !this.hasRetryableFailure(queue.roomId)) return;
       queue.recoveryAttempts = (queue.recoveryAttempts ?? 0) + 1;
       // Retrying only this room preserves healthy peers, capture and other rooms.
-      void this.retry(queue.roomId).finally(() => {
-        if (this.isCurrent(queue) && this.failures.get(queue.roomId)?.size)
+      void this.retryRoom(queue, undefined, true).finally(() => {
+        if (this.isCurrent(queue) && this.hasRetryableFailure(queue.roomId))
           this.scheduleRoomRecovery(queue);
       });
     }, delay);
@@ -148,6 +155,7 @@ export class PeerSession {
     c.reports.delete(peerId);
     c.closedControls.delete(peerId);
     if (membershipChanged) {
+      c.peerRecoveryUntil.delete(peerId);
       c.pendingStops.delete(peerId);
       c.videoRequests.delete(peerId);
       for (const kind of ["screen","camera"]) {
@@ -218,6 +226,17 @@ export class PeerSession {
       this.cancelRoomRecovery(this.queues.get(id)!);
       this.queues.delete(id);
       this.leave(id);
+      if (this.screenRoom === id) {
+        this.screenRoom = null;
+        this.screen = null;
+        this.sourceName = "";
+      }
+      if (this.cameraRoom === id) {
+        this.cameraRoom = null;
+        this.camera = null;
+      }
+      for (const shareId of this.stopped)
+        if (shareId.startsWith(id + ":")) this.stopped.delete(shareId);
       this.failures.delete(id);
       this.roomError(id, "");
     }
@@ -287,13 +306,13 @@ export class PeerSession {
     const state = this.client.getSnapshot();
     const joined =
       state.joinedRoomIds ?? (state.activeRoomId ? [state.activeRoomId] : []);
-    return state.status === "connected"
+    return !state.terminalRoomClosure && (state.status === "connected" || state.status === "reconnecting")
       ? state.rooms.filter((r) => joined.includes(r.id))
       : [];
   }
   private async reconcile(queue: RoomQueue) {
     const room = this.rooms().find(r => r.id === queue.roomId);
-    if (room) {
+    if (room && this.client.getSnapshot().status === "connected" && !room.connectionError) {
       try {
         let context = this.contexts.get(room.id);
         const localPeerId = this.selfId(room.id);
@@ -336,6 +355,8 @@ export class PeerSession {
                 const c = this.contexts.get(room.id);
                 if (!valid() || !c?.members.has(id)) return;
                 this.resetPeerReception(c, id, false);
+                c.states.set(id, "connecting");
+                c.peerRecoveryUntil.set(id, Date.now() + MEDIA_RECOVERY_GRACE_MS);
                 this.publishShares();
                 // Mesh revokes media on recreation. Re-admit only the same room
                 // member after the new connection has finished its SDP operation.
@@ -392,13 +413,16 @@ export class PeerSession {
                     c.sent.delete(id);
                   }
                   this.publishShares();
-                  if (state === "connected") this.roomError(room.id, "", "peer:" + id);
+                  if (state === "connected") {
+                    this.roomError(room.id, "", "peer:" + id);
+                    this.roomError(room.id, "", "path:" + id);
+                  }
                   if (state === "failed")
-                    this.roomError(room.id, "Falha na conexão de mídia. Tente reconectar a transmissão.", "peer:" + id);
+                    this.roomError(room.id, "Falha na conexão de mídia. Tentando restabelecer a transmissão…", "path:" + id);
                 }
               },
               onNegotiationError: (id) => {
-                if (valid())
+                if (valid() && this.contexts.get(room.id)?.members.has(id))
                   this.roomError(room.id, "Falha ao negociar vídeo. Tente reconectar.", "peer:" + id);
               },
               onVideoActivityResult: (id, kind, streamId, active, applied) => {
@@ -423,6 +447,8 @@ export class PeerSession {
             pendingStops: new Map(),
             closedControls: new Set(),
             sent: new Map(),
+            missingVideoTimers: new Map(),
+            peerRecoveryUntil: new Map(),
             generation,
           };
           this.contexts.set(room.id, context);
@@ -437,7 +463,7 @@ export class PeerSession {
           (p) => p.id && p.id !== this.selfId(room.id),
         );
         for(const operation of this.failures.get(room.id)?.keys() ?? []) {
-          const prefix=operation.startsWith('admission:')?'admission:':operation.startsWith('peer:')?'peer:':null;
+          const prefix = /^(admission|peer|path):/.exec(operation)?.[0];
           if(prefix && !members.some(member=>member.id===operation.slice(prefix.length)))this.roomError(room.id,'',operation);
         }
         for (const [id, epoch] of context.members)
@@ -448,6 +474,7 @@ export class PeerSession {
             if (!this.isCurrent(queue)) return;
             context.members.delete(id);
             this.roomError(room.id, "", "peer:" + id);
+            this.roomError(room.id, "", "path:" + id);
             context.states.delete(id);
             this.resetPeerReception(context, id);
           }
@@ -513,6 +540,58 @@ export class PeerSession {
         signal.from,
         signal.payload as RTCIceCandidateInit,
       );
+  }
+  private roomCanSignal(roomId: string) {
+    return this.client.getSnapshot().status === "connected" &&
+      this.rooms().some(room => room.id === roomId && !room.connectionError);
+  }
+  private async recoverPeer(c: Context, peerId: string) {
+    const room = this.rooms().find(room => room.id === c.roomId);
+    const member = room?.members?.find(member => member.id === peerId);
+    if (!this.hasContext(c) || !this.roomCanSignal(c.roomId) || !member ||
+        c.members.get(peerId) !== (member.connectionId ?? "") ||
+        (c.peerRecoveryUntil.get(peerId) ?? 0) > Date.now()) return;
+
+    c.peerRecoveryUntil.set(peerId, Date.now() + MEDIA_RECOVERY_GRACE_MS);
+    try {
+      await c.transport.recoverPeer(peerId);
+      if (!this.hasContext(c)) return;
+      this.roomError(c.roomId, "", "peer:" + peerId);
+    } catch (error) {
+      c.peerRecoveryUntil.delete(peerId);
+      throw error;
+    }
+  }
+  private watchMissingVideo(c: Context, missing: ReadonlySet<string>) {
+    for (const [id, timer] of c.missingVideoTimers) {
+      if (missing.has(id)) continue;
+      clearTimeout(timer);
+      c.missingVideoTimers.delete(id);
+    }
+    const queue = this.queues.get(c.roomId);
+    if (!queue) return;
+    for (const id of missing) {
+      if (c.missingVideoTimers.has(id)) continue;
+      // Allow ontrack and the room's sharing announcement to arrive in either order.
+      const timer = setTimeout(() => {
+        void this.enqueue(queue, async () => {
+          if (!this.hasContext(c) || c.missingVideoTimers.get(id) !== timer) return;
+          // A stop announcement can arrive while this attempt waits behind SDP.
+          this.publishShares();
+          if (c.missingVideoTimers.get(id) !== timer) return;
+          c.missingVideoTimers.delete(id);
+          try {
+            await this.recoverPeer(c, id);
+          } catch {
+            if (this.hasContext(c))
+              this.roomError(c.roomId, "Não foi possível restabelecer o vídeo.", "peer:" + id);
+          }
+          if (this.hasContext(c)) this.publishShares();
+        });
+      }, MEDIA_RECOVERY_GRACE_MS);
+      (timer as unknown as {unref?: () => void}).unref?.();
+      c.missingVideoTimers.set(id, timer);
+    }
   }
   private async sync(c: Context) {
     const next: Publication[] = [];
@@ -695,7 +774,9 @@ export class PeerSession {
     const key = peerId + ":" + stream.id,
       previous = c.streams.get(key);
     previous?.cleanup();
-    const changed = () => this.publishShares(),
+    const changed = () => {
+        if (this.hasContext(c) && c.streams.get(key)?.stream === stream) this.publishShares();
+      },
       tracks = stream.getTracks();
     tracks.forEach((t) => {
       t.addEventListener("unmute", changed);
@@ -775,11 +856,14 @@ export class PeerSession {
     const shares: RemoteShare[] = [],
       peers: PeerSnapshot["peers"] = [];
     const viewers: Record<string, string[]> = {};
+    const signalingAvailable = this.client.getSnapshot().status === "connected";
     for (const room of this.rooms()) {
       const c = this.contexts.get(room.id);
       if (!c) continue;
       this.pruneStreams(c, room);
       const stoppedSources = new Set<string>();
+      const missingVideo = new Set<string>();
+      const watchVideo = signalingAvailable && !room.connectionError;
       for (const [id, state] of c.states)
         peers.push({ id, state, roomId: room.id });
       for (const member of room.members ?? []) {
@@ -804,13 +888,13 @@ export class PeerSession {
           for (const t of item?.stream.getTracks() ?? []) {
             if (t.enabled === paused) t.enabled = !paused;
           }
-          if (
+          const playable =
             item?.stream
               .getVideoTracks()
               // Chromium can present decoded frames while muted remains true
               // after a duplex reconnect. An exact announced MSID is playable.
-              .some((t) => t.readyState === "live" && (!!streamId || !t.muted || paused))
-          )
+              .some((t) => t.readyState === "live" && (!!streamId || !t.muted || paused));
+          if (item && playable)
             shares.push({
               id: shareId,
               roomId: room.id,
@@ -823,8 +907,12 @@ export class PeerSession {
                   : member.sourceName || "Tela compartilhada",
               stream: item.stream,
             });
+          else if (watchVideo && streamId && !paused && c.states.get(member.id) === "connected" &&
+                   c.members.get(member.id) === (member.connectionId ?? ""))
+            missingVideo.add(member.id);
         }
       }
+      this.watchMissingVideo(c, missingVideo);
       const self = this.selfId(room.id);
       const sources = shares.filter(s => s.roomId === room.id);
       const receiving = new Set<string>();
@@ -860,6 +948,8 @@ export class PeerSession {
     c.pruneTimer = undefined;
     c.streams.forEach((s) => s.cleanup());
     c.streams.clear();
+    c.missingVideoTimers.forEach(timer => clearTimeout(timer));
+    c.missingVideoTimers.clear();
     c.members.clear();
     c.videoOptions.clear();
     c.published = [];
@@ -875,38 +965,51 @@ export class PeerSession {
   }
   retry = async (roomId?: string, peerId?: string) => {
     const queues = [...this.queues.values()].filter(queue => !roomId || queue.roomId === roomId);
-    await Promise.all(queues.map(queue =>
-      this.enqueue(queue, async () => {
-        const c = this.contexts.get(queue.roomId);
-        if (!c) return;
-        try {
-          const failures = this.failures.get(c.roomId);
-          const affected = [...c.members.keys()].filter(id => peerId ? id === peerId :
-            failures?.has("peer:" + id) || c.closedControls.has(id) || ["failed", "disconnected"].includes(c.states.get(id) ?? ""));
-          for (const id of affected) {
-            await c.transport.recoverPeer(id);
-            if (!this.isCurrent(queue)) return;
-            this.roomError(c.roomId, "", "peer:" + id);
-          }
-          if ([...(failures?.keys() ?? [])].some(key => key.startsWith("admission:"))) {
-            await this.reconcile(queue);
-            if (!this.isCurrent(queue)) return;
-          }
-          await this.sync(c);
-          if (!this.isCurrent(queue)) return;
-          for (const id of c.videoRequests.keys()) {
-            if ((!peerId || id === peerId) && c.members.has(id)) await this.applyViewingStops(c, id);
-            if (!this.isCurrent(queue)) return;
-          }
-          this.roomError(c.roomId, "", "sync");
-          this.roomError(c.roomId, "");
-        } catch {
-          if (this.isCurrent(queue))
-            this.roomError(c.roomId, "Não foi possível reconectar a mídia desta sala.");
-        }
-      }),
-    ));
+    await Promise.all(queues.map(queue => this.retryRoom(queue, peerId)));
   };
+  private retryRoom(queue: RoomQueue, peerId?: string, automatic = false) {
+    queue.pendingRetries ??= new Map();
+    const pending = queue.pendingRetries.get(peerId);
+    if (pending) return pending;
+    const retry = this.enqueue(queue, async () => {
+      const c = this.contexts.get(queue.roomId);
+      if (!c || !this.roomCanSignal(c.roomId)) return;
+      try {
+        if (peerId) {
+          await this.recoverPeer(c, peerId);
+          return;
+        }
+        const failures = this.failures.get(c.roomId);
+        const affected = [...c.members.keys()].filter(id => {
+          const recovering = ["failed", "disconnected", "closed"].includes(c.states.get(id) ?? "");
+          // ICE drops and stalled handshakes have their own watchdog in Mesh.
+          if (automatic) return !recovering && failures?.has("peer:" + id);
+          return recovering || failures?.has("peer:" + id) || c.closedControls.has(id);
+        });
+        for (const id of affected) {
+          await this.recoverPeer(c, id);
+          if (!this.isCurrent(queue)) return;
+        }
+        if ([...(failures?.keys() ?? [])].some(key => key.startsWith("admission:"))) {
+          await this.reconcile(queue);
+          if (!this.isCurrent(queue)) return;
+        }
+        await this.sync(c);
+        if (!this.isCurrent(queue)) return;
+        for (const id of c.videoRequests.keys()) {
+          if (c.members.has(id)) await this.applyViewingStops(c, id);
+          if (!this.isCurrent(queue)) return;
+        }
+        this.roomError(c.roomId, "", "sync");
+        this.roomError(c.roomId, "");
+      } catch {
+        if (this.isCurrent(queue))
+          this.roomError(c.roomId, "Não foi possível reconectar a mídia desta sala.", peerId ? "peer:" + peerId : "connection");
+      }
+    }).finally(() => queue.pendingRetries?.delete(peerId));
+    queue.pendingRetries.set(peerId, retry);
+    return retry;
+  }
   diagnose = async () => {
     const reports = await Promise.all([...this.contexts.values()].map(async context => ({
       context,

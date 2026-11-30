@@ -12,6 +12,30 @@ function setup(options: Record<string, unknown> = {}) {
   return { pageUrl, window, handlers, event: { sender: contents, senderFrame: contents.mainFrame }, open: contents.setWindowOpenHandler.mock.calls[0]![0] };
 }
 describe("OLeaf native window policy", () => {
+  it('reports native hiding even when background timers remain enabled',()=>{
+    const f=setup(),send=vi.fn();Object.assign(f.window.webContents,{send});
+    f.window.emit('minimize');f.window.emit('hide');
+    expect(send.mock.calls).toEqual([['oleaf:window:visibility',false],['oleaf:window:visibility',false]]);
+    f.window.emit('closed');f.window.emit('hide');expect(send).toHaveBeenCalledTimes(2);
+  });
+  it('copies bounded invitation text natively only from the authenticated main frame',async()=>{
+    const writeInvitation=vi.fn(),f=setup({writeInvitation});
+    const copy=f.handlers.get('oleaf:invitation:copy');expect(copy).toBeTypeOf('function');
+    await copy!(f.event,'ABCDEFGH');
+    expect(writeInvitation).toHaveBeenCalledExactlyOnceWith('ABCDEFGH');
+    for(const input of ['',undefined,'https://outside.test','x'.repeat(4097)]){
+      expect(()=>copy!(f.event,input)).toThrow();
+    }
+    expect(()=>copy!({...f.event,senderFrame:{url:f.pageUrl}},'ABCDEFGH')).toThrow('autorizada');
+    expect(writeInvitation).toHaveBeenCalledTimes(1);
+  });
+  it('opens only the fixed creator Instagram URL from the authenticated owner frame',async()=>{
+    const openExternal=vi.fn().mockResolvedValue(undefined),f=setup({openExternal});
+    const open=f.handlers.get('oleaf:creator:instagram');expect(open).toBeTypeOf('function');
+    await open!(f.event,'https://untrusted.test');
+    expect(openExternal).toHaveBeenCalledExactlyOnceWith('https://www.instagram.com/tuna_/');
+    expect(()=>open!({...f.event,senderFrame:{}})).toThrow('autorizada');
+  });
   it("round-trips the smallest video-only 16:9 mini window through persistence",()=>{
     const bounds={x:10,y:10,width:320,height:180};
     expect(validMiniBounds(bounds)).toEqual(bounds);
@@ -63,10 +87,11 @@ describe("OLeaf native window policy", () => {
     expect(window.setBackgroundColor).toHaveBeenCalledWith("#000000");
     expect(window.setTitleBarOverlay).not.toHaveBeenCalled();
   });
-  it("uses a 38 px native overlay in all three themes with scoped appearance IPC", () => {
+  it("usa a mesma barra nativa nos quatro temas e aceita dourado após o tema claro", () => {
     const { handlers, event, window } = setup();
-    for (const theme of ["dark", "light", "ultra"]) { expect(titleBarAppearance(theme)).toHaveProperty("height", 38); handlers.get("vila:window:appearance")!(event, { theme }); }
-    expect(window.setTitleBarOverlay).toHaveBeenCalledTimes(3);
+    for (const theme of ["dark", "light", "ultra", "secret"]) { expect(titleBarAppearance(theme)).toHaveProperty("height", 38); handlers.get("vila:window:appearance")!(event, { theme }); }
+    expect(window.setTitleBarOverlay).toHaveBeenCalledTimes(4);
+    expect(window.setTitleBarOverlay).toHaveBeenLastCalledWith(titleBarAppearance("secret"));
     expect(() => handlers.get("vila:window:appearance")!({ ...event, senderFrame: {} }, { theme: "dark" })).toThrow();
     expect(() => handlers.get("vila:window:appearance")!(event, { theme: "unknown" })).toThrow();
   });

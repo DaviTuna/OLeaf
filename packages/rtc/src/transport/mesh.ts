@@ -622,7 +622,7 @@ export class MeshWebRTCTransport implements MeshCallTransport {
         pc.addTrack(track, stream),
       );
     pc.onicecandidate = ({ candidate }) => {
-      if (!candidate) return;
+      if (!candidate || this.peers.get(peerId) !== entry) return;
       const prepared = prepareLocalIceCandidate(
         candidate.toJSON() as IceCandidatePayload,
         this.networkPreference,
@@ -642,7 +642,7 @@ export class MeshWebRTCTransport implements MeshCallTransport {
     };
     pc.ontrack = ({ streams }) => {
       const stream = streams[0];
-      if (!stream) return;
+      if (!stream || this.peers.get(peerId) !== entry) return;
       if (
         !this.mediaAuthorizationRequired ||
         this.mediaAuthorizedPeers.has(peerId)
@@ -663,6 +663,10 @@ export class MeshWebRTCTransport implements MeshCallTransport {
       this.pendingRemoteStreams.set(peerId, pending);
     };
     pc.ondatachannel = ({ channel }) => {
+      if (this.peers.get(peerId) !== entry) {
+        channel.close();
+        return;
+      }
       if (channel.label === TRANSFER_CHANNEL_LABEL)
         this.bindTransferDataChannel(peerId, entry, channel);
       else if (
@@ -673,6 +677,7 @@ export class MeshWebRTCTransport implements MeshCallTransport {
       else channel.close();
     };
     pc.onnegotiationneeded = () => {
+      if (this.peers.get(peerId) !== entry) return;
       if (!entry.canNegotiate) {
         entry.needsNegotiation = true;
         return;
@@ -683,6 +688,7 @@ export class MeshWebRTCTransport implements MeshCallTransport {
       }
       entry.needsNegotiation = true;
       void this.negotiateIfNeeded(peerId, entry).catch((error) => {
+        if (this.peers.get(peerId) !== entry) return;
         logger.warn("WebRTC negotiationneeded failed", {
           peerId,
           error: String(error),
@@ -725,6 +731,13 @@ export class MeshWebRTCTransport implements MeshCallTransport {
 
   private watchHandshake(peerId: string, entry: PeerEntry): void {
     if (this.peers.get(peerId) !== entry) return;
+    if (entry.pc.connectionState === "closed") {
+      // Intentional disposal removes this entry and cancels its timers. Native
+      // close() may only notify us through SCTP's close, so observe that too.
+      this.clearHandshakeWatchdog(peerId);
+      this.schedulePeerRecovery(peerId, entry, 0);
+      return;
+    }
     if (this.isPeerReady(entry)) {
       this.clearHandshakeWatchdog(peerId);
       this.recoveryAttempts.delete(peerId);
@@ -732,7 +745,7 @@ export class MeshWebRTCTransport implements MeshCallTransport {
     }
     // Only one side repairs the pair. A stalled initial ICE/DTLS/SCTP handshake
     // may never emit 'failed'; give relay gathering time before replacing it.
-    if (this.localPeerId >= peerId || entry.pc.connectionState === "closed" ||
+    if (this.localPeerId >= peerId ||
       this.recoveryTimers.has(peerId) || this.handshakeTimers.has(peerId)) return;
     const attempts = this.recoveryAttempts.get(peerId) ?? 0;
     const delay = Math.min(MAX_HANDSHAKE_TIMEOUT_MS, HANDSHAKE_TIMEOUT_MS * 2 ** Math.min(attempts, 2));
@@ -756,13 +769,12 @@ export class MeshWebRTCTransport implements MeshCallTransport {
     entry: PeerEntry,
     delayMs: number,
   ): void {
-    // Um único lado inicia a recuperação para evitar glare. O outro recebe a
-    // oferta de ICE restart pela sinalização e responde normalmente.
+    // Elect one side for ICE restart. A closed local PC cannot answer a remote
+    // restart, so either side must replace its own closed entry.
     if (
-      this.localPeerId >= peerId ||
+      (this.localPeerId >= peerId && entry.pc.connectionState !== "closed") ||
       this.peers.get(peerId) !== entry ||
       entry.pc.connectionState === "connected" ||
-      entry.pc.connectionState === "closed" ||
       this.recoveryTimers.has(peerId)
     )
       return;
@@ -795,14 +807,13 @@ export class MeshWebRTCTransport implements MeshCallTransport {
     if (
       !entry ||
       entry !== observedEntry ||
-      entry.pc.connectionState === "connected" ||
-      entry.pc.connectionState === "closed"
+      entry.pc.connectionState === "connected"
     )
       return;
     const attempt = (this.recoveryAttempts.get(peerId) ?? 0) + 1;
     this.recoveryAttempts.set(peerId, attempt);
     try {
-      if (attempt % RECREATE_PEER_EVERY_ATTEMPTS === 0) {
+      if (entry.pc.connectionState === "closed" || attempt % RECREATE_PEER_EVERY_ATTEMPTS === 0) {
         await this.recreatePeerForRecovery(peerId, entry, attempt);
       } else {
         await this.restartIce(peerId);
@@ -1105,18 +1116,21 @@ export class MeshWebRTCTransport implements MeshCallTransport {
           await this.resetPeerForRemoteOffer(peerId, entry, description);
           return;
         }
-        throw error;
+        if (this.peers.get(peerId) === entry) throw error;
+        return;
       }
     } finally {
       entry.settingRemoteAnswer = false;
     }
     await flushPendingIceCandidates(entry);
+    if (this.peers.get(peerId) !== entry) return;
     entry.canNegotiate = true;
     if (description.type === "offer") {
       entry.needsNegotiation = false;
       const answer = await pc.createAnswer();
+      if (this.peers.get(peerId) !== entry) return;
       await pc.setLocalDescription(answer);
-      if (pc.localDescription)
+      if (this.peers.get(peerId) === entry && pc.localDescription)
         await this.events.sendAnswer(
           peerId,
           this.prepareLocalDescription(pc.localDescription.toJSON()),
@@ -1165,10 +1179,12 @@ export class MeshWebRTCTransport implements MeshCallTransport {
     this.events.onPeerReset?.(peerId);
     await replacement.pc.setRemoteDescription(offer);
     await flushPendingIceCandidates(replacement);
+    if (this.peers.get(peerId) !== replacement) return;
     replacement.needsNegotiation = false;
     const answer = await replacement.pc.createAnswer();
+    if (this.peers.get(peerId) !== replacement) return;
     await replacement.pc.setLocalDescription(answer);
-    if (replacement.pc.localDescription)
+    if (this.peers.get(peerId) === replacement && replacement.pc.localDescription)
       await this.events.sendAnswer(
         peerId,
         this.prepareLocalDescription(replacement.pc.localDescription.toJSON()),
@@ -1235,6 +1251,7 @@ export class MeshWebRTCTransport implements MeshCallTransport {
   ): Promise<void> {
     if (
       (!entry.needsNegotiation && !entry.needsIceRestart) ||
+      this.peers.get(peerId) !== entry ||
       !entry.canNegotiate ||
       entry.makingOffer ||
       entry.pc.signalingState !== "stable"
@@ -1269,10 +1286,11 @@ export class MeshWebRTCTransport implements MeshCallTransport {
     try {
       preferH264(entry.pc);
       const offer = await entry.pc.createOffer({ iceRestart });
-      if (entry.pc.signalingState !== "stable") {
+      if (this.peers.get(peerId) !== entry || entry.pc.signalingState !== "stable") {
         return false;
       }
       await entry.pc.setLocalDescription(offer);
+      if (this.peers.get(peerId) !== entry) return false;
       if (entry.pc.localDescription)
         await this.events.sendOffer(
           peerId,
@@ -1280,6 +1298,7 @@ export class MeshWebRTCTransport implements MeshCallTransport {
         );
       return true;
     } catch (error) {
+      if (this.peers.get(peerId) !== entry) return false;
       logger.warn("WebRTC renegotiation failed", {
         peerId,
         error: String(error),

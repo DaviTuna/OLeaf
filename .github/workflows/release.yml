@@ -1,0 +1,60 @@
+name: Release OLeaf Windows
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: pnpm/action-setup@v4
+        with: { version: 10.15.0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/verify-release-version.mjs
+      - run: pnpm typecheck
+      - run: pnpm -r --workspace-concurrency=1 test --maxWorkers=1 --minWorkers=1
+      - run: node --test scripts/oleaf-release.test.cjs pilot/direct-runtime.test.cjs pilot/room-persistence.test.cjs scripts/verify-direct-ipc.cjs
+      - run: pnpm package:win
+      - name: Smoke-test the actual OLeaf entrypoint
+        shell: powershell
+        run: |
+          $release = Get-Content apps/desktop/release/oleaf-release.json -Raw | ConvertFrom-Json
+          $env:OLEAF_DIRECT_APP_ROOT = Join-Path $release.staging 'resources/app'
+          node apps/desktop/node_modules/electron/cli.js scripts/verify-direct-launch.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Attest installer
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: apps/desktop/release/OLeaf-Setup-*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            apps/desktop/release/OLeaf-Setup-*.exe
+            apps/desktop/release/OLeaf-*-Codigo-fonte.zip
+            apps/desktop/release/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts, merge-multiple: true }
+      - name: Generate release checksums
+        working-directory: artifacts
+        run: find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true

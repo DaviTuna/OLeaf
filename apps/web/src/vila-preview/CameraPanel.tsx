@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { Camera, Check } from "lucide-react";
 import { createPortal } from "react-dom";
 import { Switch } from "./components";
 import type { CameraSession, CameraSnapshot } from "./camera-session";
@@ -147,7 +147,7 @@ export function CameraPanel({
         maxHeight: Math.min(440, Math.max(70, (above ? rect.top : window.innerHeight - rect.bottom) - 16)),
       }}
     >
-      <strong>CÂMERA</strong>
+      <strong><Camera size={19}/>Câmera</strong>
       {[
         { deviceId: "", label: "Padrão do sistema" },
         ...devices.map((d, i) => ({

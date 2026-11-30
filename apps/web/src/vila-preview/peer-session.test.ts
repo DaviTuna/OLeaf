@@ -87,7 +87,249 @@ const stream = (track: MediaStreamTrack) =>
     getVideoTracks: () => [track],
   }) as unknown as MediaStream;
 
+function receivedVideo(id: string) {
+  const track = Object.assign(new EventTarget(), {
+    id, kind: "video", readyState: "live", muted: false, enabled: true,
+  });
+  const audio = Object.assign(new EventTarget(), {
+    id: id + "-audio", kind: "audio", readyState: "live", muted: false, enabled: true,
+  });
+  const received = {
+    id,
+    getVideoTracks: () => [track],
+    getTracks: () => [track, audio],
+  } as unknown as MediaStream;
+  return { track, audio, stream: received };
+}
+
 describe("isolated room media queues", () => {
+  it("keeps playing and publishing during suspended signaling while membership is retained", async () => {
+    const f = fixture(), remote = receivedVideo("remote-video");
+    const local = stream(video("locally-preserved"));
+    const member = { ...person, streamId: remote.stream.id };
+    const rooms = [{ ...room, members: [member] }];
+    f.update({ rooms, joinedRoomIds: [room.id] });
+    f.session.start();
+    await f.session.setLocalStream(local, "Tela", room.id);
+    const [transport] = f.transports;
+    f.callbacks[0]!.onRemoteStream(person.id, remote.stream);
+    f.update({ status: "reconnecting" });
+    await f.session.settled();
+    expect(f.session.getSnapshot().shares[0]?.stream).toBe(remote.stream);
+    expect(remote.audio.enabled).toBe(true);
+    expect(transport!.leave).not.toHaveBeenCalled();
+    f.update({ status: "connected" });
+    await f.session.settled();
+    expect(f.transports).toEqual([transport]);
+    expect(transport!.publishTrack).toHaveBeenCalledOnce();
+    f.update({ joinedRoomIds: [] });
+    await f.session.settled();
+    expect(f.session.getSnapshot().shares).toEqual([]);
+    expect(transport!.leave).toHaveBeenCalledOnce();
+    f.update({ joinedRoomIds: [room.id] });
+    await f.session.settled();
+    expect(f.transports).toHaveLength(2);
+    expect(f.transports[1]!.publishTrack).not.toHaveBeenCalled();
+    f.session.close();
+  });
+
+  it("keeps replacement video and audio after multiple retries of the same peer", async () => {
+    const f = fixture(), original = receivedVideo("screen"), restored = receivedVideo("screen");
+    const unaffected = receivedVideo("other");
+    const other = { ...person, id: "peer-c", streamId: unaffected.stream.id };
+    f.update({ rooms: [{ ...room, members: [{ ...person, streamId: original.stream.id }, other] }] });
+    f.session.start();
+    await f.session.settled();
+    const [events] = f.callbacks;
+    events!.onRemoteStream(person.id, original.stream);
+    events!.onRemoteStream(other.id, unaffected.stream);
+    const [transport] = f.transports;
+    vi.mocked(transport!.recoverPeer)
+      .mockImplementationOnce(async id => {
+        events!.onPeerReset?.(id);
+        events!.onRemoteStream(id, restored.stream);
+      })
+      .mockImplementationOnce(async id => {
+        events!.onPeerReset?.(id);
+      });
+    await Promise.all([f.session.retry(room.id, person.id), f.session.retry(room.id, person.id)]);
+    await f.session.settled();
+    expect(f.session.getSnapshot().shares.map(share => share.stream)).toEqual([restored.stream, unaffected.stream]);
+    expect(restored.audio.enabled && unaffected.audio.enabled).toBe(true);
+    f.session.close();
+  });
+
+  it("repairs an advertised video that never arrived while preserving the other participant's media", async () => {
+    vi.useFakeTimers();
+    const f = fixture(), restored = receivedVideo("missing"), unaffected = receivedVideo("other");
+    const other = { ...person, id: "peer-c", streamId: unaffected.stream.id };
+    try {
+      f.update({ rooms: [{ ...room, members: [{ ...person, streamId: restored.stream.id }, other] }] });
+      f.session.start();
+      await f.session.settled();
+      const [events] = f.callbacks;
+      const [transport] = f.transports;
+      events!.onRemoteStream(other.id, unaffected.stream);
+      events!.onConnectionState(other.id, "connected");
+      events!.onConnectionState(person.id, "connected");
+      vi.mocked(transport!.recoverPeer).mockImplementation(async id => {
+        events!.onPeerReset?.(id);
+        if (id === person.id) events!.onRemoteStream(id, restored.stream);
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(f.session.getSnapshot().shares.map(share => share.stream)).toEqual([unaffected.stream]);
+      await vi.advanceTimersByTimeAsync(12_000);
+      await f.session.settled();
+      expect(f.session.getSnapshot().shares.map(share => share.stream)).toEqual([restored.stream, unaffected.stream]);
+      expect(restored.audio.enabled && unaffected.audio.enabled).toBe(true);
+    } finally {
+      f.session.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["watching stopped", "source stopped", "room left"] as const)(
+    "does not restart missing video when %s",
+    async reason => {
+      vi.useFakeTimers();
+      const f = fixture(), remote = receivedVideo("stopped");
+      const member = { ...person, streamId: remote.stream.id };
+      try {
+        f.update({ rooms: [{ ...room, members: [member] }] });
+        f.session.start();
+        await f.session.settled();
+        const [events] = f.callbacks;
+        const [transport] = f.transports;
+        events!.onRemoteStream(person.id, remote.stream);
+        events!.onConnectionState(person.id, "connected");
+        if (reason === "watching stopped") f.session.setWatching("room:peer-b:screen", false);
+        remote.track.readyState = "ended";
+        remote.track.dispatchEvent(new Event("ended"));
+        if (reason === "source stopped")
+          f.update({ rooms: [{ ...room, members: [{ ...member, sharing: false }] }] });
+        if (reason === "room left") f.update({ joinedRoomIds: [] });
+        await f.session.settled();
+        await vi.advanceTimersByTimeAsync(15_000);
+        expect(f.session.getSnapshot().shares).toEqual([]);
+        expect(transport!.recoverPeer).not.toHaveBeenCalled();
+        if (reason === "watching stopped") expect(remote.audio.enabled).toBe(false);
+      } finally {
+        f.session.close();
+        vi.useRealTimers();
+      }
+    },
+  );
+  it("withdraws a queued recovery when the latest roster says the stream stopped", async () => {
+    vi.useFakeTimers();
+    const f = fixture(), remote = receivedVideo("other");
+    const member = { ...person, streamId: "missing" };
+    const other = { ...person, id: "peer-c", streamId: remote.stream.id };
+    let finishOffer: (() => void) | undefined;
+    try {
+      f.update({ rooms: [{ ...room, members: [member, other] }] });
+      f.session.start();
+      await f.session.settled();
+      const [events] = f.callbacks;
+      const [transport] = f.transports;
+      events!.onRemoteStream(other.id, remote.stream);
+      events!.onConnectionState(person.id, "connected");
+      let begin!: () => void;
+      const offerStarted = new Promise<void>(resolve => { begin = resolve; });
+      vi.mocked(transport!.acceptOffer).mockImplementationOnce(() => {
+        begin();
+        return new Promise<void>(resolve => { finishOffer = resolve; });
+      });
+      f.signal({ from: person.id, roomId: room.id, kind: "offer", payload: { type: "offer", sdp: "offer" } });
+      await offerStarted;
+      await vi.advanceTimersByTimeAsync(12_000);
+      f.update({ rooms: [{ ...room, members: [{ ...member, sharing: false }, other] }] });
+      finishOffer?.();
+      await f.session.settled();
+      expect(f.session.getSnapshot().shares.map(share => share.stream)).toEqual([remote.stream]);
+      expect(remote.audio.enabled).toBe(true);
+      expect(transport!.recoverPeer).not.toHaveBeenCalled();
+    } finally {
+      finishOffer?.();
+      f.session.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["ICE restart in progress", "stale offer completion"] as const)("preserves media around %s", async scenario => {
+    class Connection {
+      static all: Connection[] = [];
+      connectionState = "connected";
+      signalingState = "stable";
+      localDescription: { toJSON: () => RTCSessionDescriptionInit } | null = null;
+      onconnectionstatechange: (() => void) | null = null;
+      ontrack: ((event: { streams: MediaStream[] }) => void) | null = null;
+      onnegotiationneeded: (() => void) | null = null;
+      nextOffer?: () => Promise<RTCSessionDescriptionInit>;
+      channel = { readyState: "open", send() {}, close() {} };
+      constructor() { Connection.all.push(this); }
+      createDataChannel() { return this.channel; }
+      getTransceivers() { return []; }
+      getSenders() { return []; }
+      async createOffer() { return this.nextOffer ? this.nextOffer() : { type: "offer", sdp: "offer" }; }
+      async setLocalDescription(description: RTCSessionDescriptionInit) {
+        this.localDescription = { toJSON: () => description };
+        this.signalingState = "have-local-offer";
+      }
+      async setRemoteDescription() { this.signalingState = "stable"; }
+      restartIce() {}
+      close() { this.connectionState = "closed"; }
+    }
+    vi.useFakeTimers();
+    vi.stubGlobal("RTCPeerConnection", Connection);
+    const f = fixture((id, ice, events) => new MeshWebRTCTransport(id, ice, events));
+    const remote = receivedVideo("continuous");
+    try {
+      const member = { ...person, streamId: remote.stream.id };
+      f.update({ rooms: [{ ...room, members: [member] }] });
+      const answer = () => f.signal({
+        from: person.id, kind: "answer", roomId: room.id, payload: { type: "answer", sdp: "answer" },
+      });
+      f.session.start();
+      await f.session.settled();
+      answer();
+      await f.session.settled();
+      const original = Connection.all[0]!;
+      original.ontrack!({ streams: [remote.stream] });
+      if (scenario === "ICE restart in progress") {
+        original.connectionState = "failed";
+        original.onconnectionstatechange!();
+        await vi.advanceTimersByTimeAsync(1_100);
+        expect(f.session.getSnapshot().shares[0]?.stream).toBe(remote.stream);
+        expect(remote.audio.enabled).toBe(true);
+        expect(original.connectionState).toBe("failed");
+        answer();
+        await f.session.settled();
+        original.connectionState = "connected";
+        original.onconnectionstatechange!();
+        expect(f.session.getSnapshot().shares[0]?.stream).toBe(remote.stream);
+      } else {
+        const restored = receivedVideo(remote.stream.id);
+        let rejectOffer!: (reason: Error) => void;
+        original.nextOffer = () => new Promise((_resolve, reject) => { rejectOffer = reject; });
+        const lateTrack = original.ontrack!;
+        original.onnegotiationneeded!();
+        await f.session.retry(room.id, person.id);
+        await f.session.settled();
+        const replacement = Connection.all[1]!;
+        replacement.ontrack!({ streams: [restored.stream] });
+        lateTrack({ streams: [remote.stream] });
+        rejectOffer(new Error("the retired connection is closed"));
+        await vi.advanceTimersByTimeAsync(0);
+        expect(f.session.getSnapshot().shares[0]?.stream).toBe(restored.stream);
+        expect(restored.audio.enabled).toBe(true);
+      }
+      expect(f.session.getSnapshot().error).toBe("");
+    } finally {
+      f.session.close();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
   it.each(["identity","connection epoch"])("rebuilds stale local RTC identity after host handover changes the %s",async change=>{
     const f=fixture();
     const self={...person,id:"peer-a",connectionId:"self-before",sharing:false};

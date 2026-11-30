@@ -157,18 +157,14 @@ export class RoomController {
       ...this.records.filter((item) => item.id !== room.id),
     ];
   }
-  create = (input: RoomInput, beforeEnter?: () => void) =>
+  create = (input: RoomInput, _beforeEnter?: () => void) =>
     this.run(
       "create",
       () => this.service.create(input),
       (room) => {
-        beforeEnter?.();
         this.upsert(room);
-        return {
-          selectedRoomId: room.id,
-          activeRoomId: room.id,
-          joinedRoomIds: [...this.snapshot.joinedRoomIds, room.id],
-        };
+        // Creating metadata is separate from entering or changing a live call.
+        return {};
       },
     );
   join = (code: string, beforeEnter?: () => void) =>

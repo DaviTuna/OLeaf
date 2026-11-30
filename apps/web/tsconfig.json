@@ -1,1 +1,38 @@
-{"extends":"../../tsconfig.base.json","compilerOptions":{"jsx":"react-jsx","noEmit":true},"include":["src","vite.config.ts"]}
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "noEmit": true,
+    "baseUrl": "../..",
+    "paths": {
+      "@risk/protocol": [
+        "packages/protocol/src/index.ts"
+      ],
+      "@risk/protocol/*": [
+        "packages/protocol/src/*"
+      ],
+      "@risk/shared": [
+        "packages/shared/src/index.ts"
+      ],
+      "@risk/shared/*": [
+        "packages/shared/src/*"
+      ],
+      "@risk/rtc": [
+        "packages/rtc/src/index.ts"
+      ],
+      "@risk/rtc/*": [
+        "packages/rtc/src/*"
+      ],
+      "@risk/types": [
+        "packages/types/src/index.ts"
+      ],
+      "@risk/types/*": [
+        "packages/types/src/*"
+      ]
+    }
+  },
+  "include": [
+    "src",
+    "vite.config.ts"
+  ]
+}

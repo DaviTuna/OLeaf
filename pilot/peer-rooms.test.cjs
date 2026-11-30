@@ -15,6 +15,19 @@ async function environment(t){
   const start=async id=>{const app=await startDirectRuntime({profilePath:path.join(dir,id),host:'127.0.0.1',advertisedHosts:['127.0.0.1']});apps.push(app);return app;};return {dir,start};
 }
 const wait=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,10));}assert.fail('Estado esperado não chegou.');};
+test('create without entry persists owner rights and keeps existing membership intact',async t=>{
+  const {start}=await environment(t),app=await start('create-only'),owner=await client(app.config);
+  const active=await owner.request('create',{name:'Chamada atual',kind:'screen'});
+  const room=await owner.request('create',{name:'Sala sem entrar',description:'Descrição real',kind:'screen',join:false});
+  assert.equal(room.members.length,0);
+  assert.equal(room.ownerId,owner.welcome.identity.id);
+  assert.ok(app.listSavedRooms().some(r=>r.id===room.id));
+  const list=await owner.request('list');
+  assert.equal(list.find(r=>r.id===active.id).members.length,1);
+  assert.equal(list.find(r=>r.id===room.id).members.length,0);
+  await owner.request('update',{id:room.id,input:{name:'Editada sem entrar',kind:'screen'}});
+  const joined=await owner.request('join',{code:room.code});assert.equal(joined.members.length,1);
+});
 test('signed room actions reject forgery and changed payloads',()=>{
   const signed=authority.seal({action:'delete',roomId:'test'},authority.createKey());
   assert.equal(authority.valid(signed,signed.publicKey),true);
@@ -96,7 +109,8 @@ test('available legacy owner data migrates once with proof, and deletion never r
   const target=path.join(dir,'new');fs.mkdirSync(target);const archive=path.join(target,'legacy-salas-0.4.5.json');fs.copyFileSync(path.join(dir,'old','direct-rooms-v1.json'),archive);
   const app=await start('new');assert.equal(app.migrateLegacy(['x'.repeat(43)]),null);
   const result=app.migrateLegacy([owner.welcome.resumeToken]);assert.equal(result.roomCount,1);
-  const resumed=await client(app.config,result.resumeToken,false);assert.equal(resumed.welcome.identity.id,room.ownerId);await resumed.request('join',{code:room.code});
+  const resumed=await client(app.config,result.resumeToken,false);assert.equal(resumed.welcome.identity.id,room.ownerId);
+  assert.deepEqual(resumed.welcome.joinedRoomIds,[]);
   await resumed.request('remove',{id:room.id});await app.close();const again=await start('new');
   assert.equal(again.migrateLegacy([owner.welcome.resumeToken]),null);assert.equal((await client(again.config)).welcome.rooms.length,0);assert.equal(again.listSavedRooms().length,0);assert.ok(fs.existsSync(archive));
 });

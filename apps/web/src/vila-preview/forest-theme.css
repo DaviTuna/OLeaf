@@ -1,0 +1,74 @@
+/* One static wallpaper shared by the whole shell. No animation or frame loop. */
+:root:not([data-theme="light"]) {
+  --surface: #0a110d;
+  --surface-2: #111a14;
+  --surface-3: #19261e;
+  --card: #101512;
+  --border: #27372d;
+  --border-strong: #3b4b40;
+  --muted: #a3afa7;
+}
+.v-app {position:relative;isolation:isolate;background:#030a06;}
+.v-app::before {content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(#02090655,#02080555),url('/oleaf/forest-home.jpg') center/cover no-repeat;}
+.v-titlebar,.v-sidebar,.v-main {background:transparent;}
+.v-main {border-left:0;border-radius:0;}
+.v-sidebar {background:linear-gradient(90deg,#0108053d,transparent);}
+.v-sidebar-top>p,.v-section-label {color:var(--gold);}
+.v-search {background:#0b140fb8;}
+.v-page-header,.v-room-toolbar {border-color:#8bb69c26;}
+.o-rooms-page {max-width:1516px;padding-top:50px;}
+.o-rooms-page .v-page-header {margin-bottom:33px;}
+.o-rooms-page .v-room-toolbar {padding-bottom:33px;margin-bottom:31px;}
+:root[data-theme="light"] .v-app {background:#e7eee8;}
+:root[data-theme="light"] .v-app::before {opacity:.15;}
+:root[data-theme="light"] .v-sidebar {background:#eff6ef80;}
+:root[data-theme="light"] .v-search {background:#ffffffe0;}
+
+/* Stable geometry: content cannot change the card's height or its neighbors. */
+.of-room-list {grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),320px));align-items:start;gap:22px; padding:5px 4px 18px;}
+.of-card {height:300px;border-radius:14px;background:linear-gradient(140deg,#1b251cb8,#0a100ddb);border-color:#a6c4b03d;transition:transform 180ms var(--ease),border-color 180ms var(--ease);}
+.of-card::after {content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:0 12px 30px #0006,0 0 22px #76d58c30;opacity:0;transition:opacity 180ms var(--ease);}
+.of-card:is(:hover,:focus-within) {z-index:2;transform:translateY(-5px) scale(1.02);border-color:var(--gold);}
+.of-card:is(:hover,:focus-within)::after {opacity:1;}
+.of-card:has(.of-card-open:disabled) {transform:none;}
+.of-card:has(.of-card-open:active) {transform:translateY(-2px) scale(.995);transition-duration:90ms;}
+.of-card.is-joined {border-color:var(--gold-line);}
+.of-card.drop-target {border-color:var(--gold);}
+.of-card-open {height:100%;min-height:0;padding:0 16px 14px;gap:8px;}
+.of-card-head,.of-card-head:has(.of-banner) {height:145px;min-height:145px;flex:none;margin:0 -16px 1px;padding:14px 16px;align-items:flex-start;border-radius:13px 13px 0 0;overflow:hidden;background:linear-gradient(135deg,var(--room-soft),#08160b);}
+.of-card-head .of-banner {z-index:0;}
+.of-card-head .of-room-icon {z-index:1;}
+.of-card-head::after {content:"";position:absolute;inset:0;pointer-events:none;background:#b1ffbd;opacity:0;transition:opacity 180ms var(--ease);}
+.of-card:is(:hover,:focus-within) .of-card-head::after {opacity:.055;}
+.of-card-open>strong {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:16px;line-height:20px;min-height:40px;max-height:40px;flex:none;}
+.of-card .of-description {font-size:12px;line-height:17px;min-height:34px;max-height:34px;flex:none;color:#b0bcb4;}
+.of-card-foot {flex:none;min-height:24px;padding-top:0;font-size:11px;}
+.of-card-notices {position:absolute;left:0;right:0;bottom:0;z-index:3;max-height:82px;overflow:auto;background:var(--surface);border-radius:0 0 13px 13px;border-top:1px solid var(--border);}
+.of-card-notices .of-asset-error {padding:7px 12px;font-size:11px;}
+:root[data-theme="light"] .of-card {background:#fffffff0;border-color:#72927b66;}
+:root[data-theme="light"] .of-card .of-description {color:var(--muted);}
+.of-edit-head {height:auto;aspect-ratio:720/326;max-height:222px;}
+
+/* Framing overlays reuse the app's buttons, colors and typography. */
+.of-crop-layer {position:fixed;inset:0;z-index:2200;display:grid;place-items:center;padding:20px;background:#010603d9;}
+.of-crop-dialog {width:min(530px,100%);max-height:calc(100dvh - 40px);overflow:auto;border:1px solid var(--border-strong);border-radius:15px;background:var(--surface);box-shadow:0 24px 70px #0008;}
+.of-crop-dialog header {display:flex;align-items:center;justify-content:space-between;padding:21px 24px 17px;border-bottom:1px solid var(--border);}
+.of-crop-dialog h2 {font-size:21px;margin:5px 0 0;}
+.of-crop-body {padding:18px 24px;}
+.of-crop-body>p {font-size:12px;color:var(--text-2);margin:0 0 14px;}
+.of-crop-viewport {position:relative;width:100%;overflow:hidden;border:1px solid var(--border-strong);border-radius:10px;background:#050906;touch-action:none;cursor:grab;user-select:none;}
+.of-crop-viewport:active {cursor:grabbing;}
+.of-crop-viewport.square {aspect-ratio:1;max-height:45dvh;width:min(100%,45dvh);margin:auto;}
+.of-crop-viewport.banner {aspect-ratio:720/326;}
+.of-crop-viewport>img {position:absolute;left:0;top:0;max-width:none;pointer-events:none;transform-origin:top left;}
+.of-crop-guide {position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,transparent calc(33.333% - .5px),#ffffff38 33.333%,transparent calc(33.333% + .5px),transparent calc(66.666% - .5px),#ffffff38 66.666%,transparent calc(66.666% + .5px)),linear-gradient(transparent calc(33.333% - .5px),#ffffff38 33.333%,transparent calc(33.333% + .5px),transparent calc(66.666% - .5px),#ffffff38 66.666%,transparent calc(66.666% + .5px));}
+.of-crop-zoom {display:flex;align-items:center;gap:12px;margin-top:20px;color:var(--text-2);}
+.of-crop-zoom input {flex:1;min-width:0;accent-color:var(--gold);}
+.of-crop-zoom output {width:39px;text-align:right;font-size:11px;font-variant-numeric:tabular-nums;}
+.of-crop-legacy {display:block;color:var(--muted);font-size:11px;margin-top:13px;}
+.of-crop-dialog footer {display:flex;align-items:center;gap:9px;padding:16px 24px;border-top:1px solid var(--border);}
+.of-crop-dialog footer>span {flex:1;}
+html.no-anim .of-card,html.no-anim .of-card:has(.of-card-open:active) {transform:none!important;}
+@media(prefers-reduced-motion:reduce) {.of-card,.of-card::after,.of-card-head::after {transition:none!important;}.of-card:is(:hover,:focus-within),.of-card:has(.of-card-open:active) {transform:none!important;}}
+@media(max-width:600px) {.of-room-list {gap:18px;}.of-crop-dialog footer {padding:14px;gap:6px;}.of-crop-dialog footer .btn {padding-left:9px;padding-right:9px;}.of-crop-body {padding:16px;}}
+@media(max-width:1120px) {.o-rooms-page {padding-top:28px;}.o-rooms-page .v-page-header {margin-bottom:22px;}.o-rooms-page .v-room-toolbar {padding-bottom:18px;margin-bottom:20px;}}

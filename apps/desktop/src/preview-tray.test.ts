@@ -22,6 +22,7 @@ it("hides on X and allows explicit quit to release the same window", () => {
 });
 it("recreates a closed custom menu and accepts status only from the owner", async () => {
   const windows: FakeWindow[] = [];
+  let deliveredStatus:any;
   let tray: EventEmitter;
   class FakeWindow extends EventEmitter {
     visible = false;
@@ -29,9 +30,9 @@ it("recreates a closed custom menu and accepts status only from the owner", asyn
     webContents = Object.assign(new EventEmitter(), {
       mainFrame: {},
       send: (name: string, value: any) => {
-        if(name==='oleaf:tray:status')ipc.emit('oleaf:tray:layout',
+        if(name==='oleaf:tray:status'){deliveredStatus=value;ipc.emit('oleaf:tray:layout',
           {sender:this.webContents,senderFrame:this.webContents.mainFrame},
-          {revision:value.layoutRevision,height:234});
+          {revision:value.layoutRevision,height:234});}
       },
       setWindowOpenHandler: () => {},
     });
@@ -118,6 +119,16 @@ it("recreates a closed custom menu and accepts status only from the owner", asyn
       { rooms: 2, screen: true },
     ),
   ).not.toThrow();
+  handlers.get("oleaf:tray:status")!(
+    {sender:owner.webContents,senderFrame:owner.webContents.mainFrame},
+    {rooms:2,screen:true,appearance:{theme:"secret",accent:"#EBC469",onAccent:"#141414"}},
+  );
+  expect(deliveredStatus.appearance).toEqual({theme:"secret",accent:"#EBC469",onAccent:"#141414"});
+  handlers.get("oleaf:tray:status")!(
+    {sender:owner.webContents,senderFrame:owner.webContents.mainFrame},
+    {rooms:2,screen:true,appearance:{theme:"dark",accent:"#5895F8",onAccent:"#141414"}},
+  );
+  expect(deliveredStatus.appearance.accent).toBe("#5895F8");
 });
 
 async function flush(){await Promise.resolve();await Promise.resolve();}

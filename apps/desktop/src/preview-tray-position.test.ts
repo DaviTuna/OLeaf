@@ -116,7 +116,7 @@ it('does not repeat renderer layout work for unchanged normalized status',async(
 it('does not repeat native bounds updates for the same measured geometry',async()=>{
  const h=harness();h.tray.emit('right-click');await flush();
  const popup=h.open(),event={sender:popup.webContents,senderFrame:popup.webContents.mainFrame};
- const revision=popup.webContents.send.mock.calls.at(-1)![1].layoutRevision;
+ const revision=popup.webContents.send.mock.calls.filter((call:any[])=>call[0]==='oleaf:tray:status').at(-1)![1].layoutRevision;
  for(let n=0;n<100;n++)h.ipc.emit('oleaf:tray:layout',event,{revision,height:234});
  expect(popup.setBounds).toHaveBeenCalledOnce();
 });

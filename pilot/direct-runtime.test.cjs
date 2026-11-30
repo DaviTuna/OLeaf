@@ -69,6 +69,37 @@ async function runtime(t, profilePath) {
 }
 function decode(text) { return JSON.parse(Buffer.from(text.slice(7), "base64url")); }
 function encode(value) { return "OLEAF1." + Buffer.from(JSON.stringify(value)).toString("base64url"); }
+test('offline room edits persist signed metadata and artwork without joining or electing a coordinator',async t=>{
+  const profile=fs.mkdtempSync(path.join(os.tmpdir(),'oleaf-offline-edit-'));
+  t.after(()=>fs.rmSync(profile,{recursive:true,force:true}));
+  let app=await runtime(t,profile),owner=await hello(app.config);
+  const image='data:image/png;base64,iVBORw0KGgo=';
+  const created=await owner.request('create',{...input('Sala original'),visual:{banner:image,color:'#333333'}});
+  owner.socket.terminate();await app.close();
+  app=await runtime(t,profile);
+  const before=app.listSavedRooms()[0];
+  const updated=app.updateSavedRoom({roomId:created.id,input:{...input('Sala editada'),description:'Salva sem entrar',visual:{image,color:'#77cc88'}}});
+  assert.equal(updated.name,'Sala editada');assert.equal(updated.description,'Salva sem entrar');
+  assert.equal(updated.visual.image,image);assert.deepEqual(updated.members,[]);assert.equal(updated.offline,true);
+  assert.equal(updated.selfId,created.ownerId);assert.equal(updated.code,before.code);
+  assert.throws(()=>app.updateSavedRoom({roomId:created.id,input:{...input('x')}}),/nome/);
+  assert.equal(app.listSavedRooms()[0].name,'Sala editada');
+  assert.throws(()=>app.updateSavedRoom({roomId:created.id,input:{...input('Inválida'),visual:{bannerId:'b'.repeat(64)}}}),/imagem/);
+  assert.equal((await app.internetInfo()).rooms[0].serving,true);
+  await app.close();app=await runtime(t,profile);
+  assert.equal(app.listSavedRooms()[0].name,'Sala editada');assert.equal(app.listSavedRooms()[0].visual.image,image);
+  // A different member with the same signed state still cannot edit the room.
+  const resumed=await app.resumeLocalRoom(created.id),back=await hello(resumed.config,resumed.resumeProof,true);
+  t.after(()=>back.socket.terminate());
+  const guest=await runtime(t),guestRoute=await guest.connectInvite(resumed.invitation),visitor=await hello(guestRoute.config);
+  t.after(()=>visitor.socket.terminate());await visitor.request('join',{code:created.code});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.throws(()=>guest.updateSavedRoom({roomId:created.id,input:input('Intrusão')}),/Somente quem criou/);
+  app.updateSavedRoom({roomId:created.id,input:{...input('Título sincronizado'),visual:{banner:image,color:'#77cc88'}}});
+  const route=await guest.resumeSavedRoom(created.id);guest.disconnectInvite(route.config.accessKey);
+  assert.equal(guest.listSavedRooms()[0].name,'Título sincronizado');
+  assert.equal(guest.listSavedRooms()[0].visual.banner,image);
+});
 async function attachInternet(t,app){
   const info=await app.internetInfo();const ws=new WebSocket(info.url);ws.on('error',()=>{});await once(ws,'open');
   ws.send(JSON.stringify({op:'hello',key:info.key}));await once(ws,'message');t.after(()=>ws.terminate());return {info,ws};
@@ -132,7 +163,7 @@ test('a coordinator signature is specific to this nonce, TLS peer, room, code an
     assert.equal(authority.validRendezvous(other,binding,members),false);
   }
 });
-test('saved membership trusts a known successor and refuses one absent from its last checkpoint before opening an identity stream', {timeout:15000},async t=>{
+test('saved membership follows an authenticated alias back to the original host with an older checkpoint', {timeout:15000},async t=>{
   const original=await runtime(t),early=await runtime(t),successor=await runtime(t);
   const owner=await hello(original.config),{room,text}=await createInvitedRoom(original,owner,'Checkpoints');
   const earlyRoute=await early.connectInvite(text),visitor=await hello(earlyRoute.config);
@@ -152,8 +183,10 @@ test('saved membership trusts a known successor and refuses one absent from its 
   const identityDials=[];
   stale.ws.on('message',raw=>{const f=JSON.parse(raw);if(f.op==='dial'&&f.metadata.kind==='identity')identityDials.push(f.id);});
   assert.equal((await original.connectInternet({code:room.code,roomId:room.id})).resumeProof,owner.roomProofs.get(room.id));
-  await assert.rejects(early.connectInternet({code:room.code,roomId:room.id}),/coordenador/i);
-  assert.deepEqual(identityDials,[]);
+  const earlyReturn=await early.connectInternet({code:room.code,roomId:room.id});
+  assert.equal(earlyReturn.resumeProof,visitor.roomProofs.get(room.id));
+  assert.equal(decode(earlyReturn.invitation).fingerprint,known.info.fingerprint);
+  assert.ok(identityDials.length>0);
 });
 test('an explicit legacy invite retains its pinned LAN endpoint after short-code discovery', {timeout:10000},async t=>{
   const host=await runtime(t),guest=await runtime(t),owner=await hello(host.config);
@@ -385,7 +418,7 @@ async function checkpoint(client, roomId, predicate = () => true) {
 test("checkpoint authorizes only joined peers and transfers stable sessions, media and owner rights", {timeout:20000}, async t => {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(),"oleaf-return-test-"));
   t.after(() => fs.rmSync(profile,{recursive:true,force:true}));
-  const a = await runtime(t,profile), b = await runtime(t), c = await runtime(t);
+  let a = await runtime(t,profile);const b = await runtime(t), c = await runtime(t);
   const owner = await hello(a.config), localB = await hello(b.config);
   const {grant, room, text} = await createInvitedRoom(a, owner, "Sala migrada");
   const second = await createInvitedRoom(a, owner, "Sala separada");
@@ -416,7 +449,7 @@ test("checkpoint authorizes only joined peers and transfers stable sessions, med
   await assert.rejects(b.prepareSuccession({state, proof:outsider.welcome.resumeToken}));
   const next = await b.prepareSuccession({state, proof});
   await assert.rejects(b.activateSuccession(params));
-  const reordered = {...state,members:state.members.map(({tokenHash,media,connectionId,identity,publicKey}) => ({tokenHash,media,connectionId,identity,publicKey}))};
+  const reordered = {...state,members:state.members.map(({tokenHash,media,connectionId,identity,publicKey,admission}) => ({admission,tokenHash,media,connectionId,identity,publicKey}))};
   assert.deepEqual(await b.prepareSuccession({state:reordered,proof}),next);
   assert.equal(next.peerId, bob.welcome.identity.id);
   assert.deepEqual((await localB.request("list")).map(r => r.id), [privateB.room.id]);
@@ -429,9 +462,9 @@ test("checkpoint authorizes only joined peers and transfers stable sessions, med
   await assert.rejects(b.activateSuccession({...params, proof:carolProof}));
   await owner.request("leave", {roomId:room.id});
   await checkpoint(carol, room.id, s => s.successorId === next.peerId);
-  const delegated = await checkpoint(carol,room.id,s => s.delegated === true);
-  assert.equal(delegated.stateId,ready.stateId);
-  await assert.rejects(outsider.request("join", {code:room.code}), e => e.code === "ROOM_MOVED" && e.redirectInvitation === next.invitation);
+  assert.equal((await checkpoint(carol,room.id)).delegated,undefined);
+  // Transfer follows actual native-host loss, not a voluntary participant leave.
+  await a.close();a=await runtime(t,profile);await hello(a.config,owner.welcome.resumeToken);
   b.disconnectInvite(bobConfig.accessKey);
   const elected = await b.activateSuccession(params);
   assert.deepEqual(await b.activateSuccession(params), elected);
@@ -488,34 +521,20 @@ test("checkpoint authorizes only joined peers and transfers stable sessions, med
   assert.equal(restored.peerId,owner.welcome.identity.id);
 });
 
-test("losing the coordinator socket preserves a designated successor and redirects the old endpoint", {timeout:9000}, async t => {
-  const a = await runtime(t), b = await runtime(t);
-  const owner = await hello(a.config);
-  const {room,text} = await createInvitedRoom(a,owner,"Saída por conexão");
-  const config = (await b.connectInvite(text)).config;
-  const guest = await hello(config);
-  await guest.request("join",{code:room.code});
-  const state = await checkpoint(guest,room.id);
-  const proof = guest.roomProofs.get(room.id);
-  const next = await b.prepareSuccession({state,proof});
-  await guest.request("successionReady",next);
-  await checkpoint(guest,room.id,s => s.successorId === next.peerId);
-  const closed = once(owner.socket,"close");
-  owner.socket.terminate();
-  await closed;
-  const former = await hello(a.config,owner.welcome.resumeToken);
-  assert.deepEqual(former.welcome.joinedRoomIds,[]);
-  await assert.rejects(former.request("join",{code:room.code}), e => e.redirectInvitation === next.invitation);
-  await assert.rejects(former.request("update",{id:room.id,input:input("Edição antiga")}), e => e.redirectInvitation === next.invitation);
-  const successor=await b.activateSuccession({...next,proof});
-  const current=await hello((await b.connectInvite(successor.invitation)).config,proof,true);
-  await current.request('join',{code:room.code});
-  await b.close();
-  const recovered=await a.resumeLocalRoom(room.id),returned=await hello(recovered.config,recovered.resumeProof,true);
-  assert.equal(returned.welcome.identity.id,owner.welcome.identity.id);
-  assert.equal((await returned.request('join',{code:room.code})).ownerId,room.ownerId);
-  const renewed=await returned.request('invite',{roomId:room.id});
-  assert.equal(decode(await a.makeInvite(renewed)).roomId,room.id);
+test("losing the coordinator UI socket preserves the native host and existing room", {timeout:9000}, async t => {
+  const a=await runtime(t),b=await runtime(t),owner=await hello(a.config),{room,text}=await createInvitedRoom(a,owner,"Saída por conexão");
+  const guest=await hello((await b.connectInvite(text)).config);await guest.request("join",{code:room.code});
+  const state=await checkpoint(guest,room.id),proof=guest.roomProofs.get(room.id),next=await b.prepareSuccession({state,proof});await guest.request("successionReady",next);
+  const closed=once(owner.socket,"close");owner.socket.terminate();await closed;
+  const former=await hello(a.config,owner.welcome.resumeToken);
+  assert.deepEqual(former.welcome.joinedRoomIds,[room.id]);assert.equal((await checkpoint(guest,room.id)).delegated,undefined);
+  await former.request("update",{id:room.id,input:input("Host ainda saudável")});
+  assert.equal((await checkpoint(guest,room.id,s=>s.room.name==="Host ainda saudável")).room.name,"Host ainda saudável");
+  assert.equal((await guest.request("list"))[0].members.length,2);
+  await a.close();
+  const resumed=await b.resumeLocalRoom(room.id),current=await hello(resumed.config,resumed.resumeProof,true);
+  assert.equal(current.welcome.identity.id,guest.welcome.identity.id);assert.equal((await current.request("join",{code:room.code})).ownerId,room.ownerId);
+  const renewed=await current.request("invite",{roomId:room.id});assert.equal(decode(await b.makeInvite(renewed)).roomId,room.id);
 });
 
 test("replica serves only verified room artwork and drops unclaimed presence after the grace period", {timeout:22000}, async t => {

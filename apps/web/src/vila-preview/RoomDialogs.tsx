@@ -1,3 +1,4 @@
+import {copyInvitation} from "./copy-invitation";
 import {
   Check,
   Copy,
@@ -20,6 +21,7 @@ import {
 } from "./rooms";
 
 import { RoomVisualEditor } from "./RoomVisualEditor";
+import {descriptionAllowed} from './room-image-crop';
 import { readRoomVisual, type RoomVisualData } from "./room-personalization";
 import {directInviteInfo} from './direct-client';
 import { invitationFileExtension, makeInvitationFile, readInvitationFile } from "./invitation-file";
@@ -229,7 +231,10 @@ export function RoomDialogs({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (!blocked) void run(() => onSave(fields, visual), true);
+            if (!blocked) void run(() => {
+              if(!descriptionAllowed(fields.description,panel.kind==='edit'?room?.description:undefined))throw Error('Use até 100 caracteres na descrição.');
+              return onSave(fields, visual);
+            }, true);
           }}
         >
           <div className="v-modal-body v-room-form">
@@ -265,7 +270,7 @@ export function RoomDialogs({
                   description: event.target.value,
                 }))
               }
-              maxLength={160}
+              maxLength={100}
               rows={2}
               placeholder="O que vocês vão compartilhar?"
               disabled={blocked}
@@ -279,8 +284,8 @@ export function RoomDialogs({
             />
             {panel.kind === "create" && (
               <p className="v-helper">
-                Você entra na sala assim que ela for criada. Suas outras salas
-                continuam conectadas.
+                A sala fica salva neste computador. Entre quando quiser;
+                suas outras salas continuam conectadas.
               </p>
             )}
             {fieldError}
@@ -301,7 +306,7 @@ export function RoomDialogs({
               {blocked
                 ? "Salvando…"
                 : panel.kind === "create"
-                  ? "Criar e entrar"
+                  ? "Criar sala"
                   : "Salvar alterações"}
             </button>
           </div>
@@ -399,7 +404,7 @@ export function RoomDialogs({
                 onClick={() =>
                   void run(async () => {
                     try {
-                      await navigator.clipboard.writeText(
+                      await copyInvitation(
                         direct?invitation:formatRoomCode(room.code),
                       );
                       setCopied(true);

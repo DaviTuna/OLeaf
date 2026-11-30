@@ -106,7 +106,8 @@ describe("room interface rendered without a browser", () => {
     expect(create).toContain("Nome da sala");
     expect(create).toContain("Descrição");
     expect(create).not.toContain("Capacidade");
-    expect(create).toContain("Criar e entrar");
+    expect(create).toContain("Criar sala");
+    expect(create).not.toContain("Criar e entrar");
     const invite = renderToStaticMarkup(
       <RoomDialogs
         {...actions}

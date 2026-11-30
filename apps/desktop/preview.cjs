@@ -15,6 +15,7 @@ function titleBarAppearance(theme = "dark") {
     dark: { color: "#0a0a0b", symbolColor: "#ececef" },
     light: { color: "#f7f5ef", symbolColor: "#27272b" },
     ultra: { color: "#000000", symbolColor: "#f5f5f6" },
+    secret: { color: "#050505", symbolColor: "#d8ac53" },
   };
   if (!Object.hasOwn(palettes, theme))
     throw new Error("Tema da janela inválido.");
@@ -129,12 +130,19 @@ function registerWindowPolicy({
   screen,
   headless = process.env.OLEAF_TEST_HEADLESS === "1",
   platform = process.platform,
+  openExternal = (url) => require('electron').shell.openExternal(url),
+  writeInvitation = (text) => require('electron').clipboard.writeText(text),
 }) {
   let mini = null,
     grant = null,
     reservedUntil = 0;
   const contents = window.webContents,
     page = new URL(pageUrl);
+  const hiddenNative = () => {
+    if (!window.isDestroyed()) contents.send?.('oleaf:window:visibility', false);
+  };
+  window.on('hide', hiddenNative);
+  window.on('minimize', hiddenNative);
   const trustedPage = (value) => {
     try {
       const url = new URL(value);
@@ -188,6 +196,18 @@ function registerWindowPolicy({
   ipcMain.handle("vila:window:appearance", (event, input) => {
     assertOwner(event);
     updateWindowAppearance(window, titleBarAppearance(input?.theme), platform);
+  });
+  ipcMain.handle('oleaf:creator:instagram', (event) => {
+    assertOwner(event);
+    return openExternal('https://www.instagram.com/tuna_/');
+  });
+  ipcMain.handle('oleaf:invitation:copy', (event, text) => {
+    assertOwner(event);
+    if (typeof text !== 'string' || text.length > 4096 ||
+        !(/^[A-HJ-NP-Z2-9]{4}-?[A-HJ-NP-Z2-9]{4}$/.test(text) || /^OLEAF1\.[A-Za-z0-9_-]+$/.test(text))) {
+      throw new Error('Convite inválido.');
+    }
+    writeInvitation(text);
   });
   ipcMain.handle("vila:window:mini:authorize", (event) => {
     assertOwner(event);
@@ -309,6 +329,8 @@ function registerWindowPolicy({
     if (mainFrame && !inPlace) grant = null;
   });
   window.once("closed", () => {
+    window.removeListener('hide', hiddenNative);
+    window.removeListener('minimize', hiddenNative);
     grant = null;
     if (mini && !mini.isDestroyed()) mini.destroy();
     mini = null;
@@ -417,6 +439,8 @@ function launch() {
         skipTaskbar: headless,
         webPreferences: {
           preload: path.join(__dirname, "preview-preload.cjs"),
+          // This renderer owns rendezvous/tunnel heartbeats even in the tray.
+          backgroundThrottling: false,
           nodeIntegration: false,
           contextIsolation: true,
           sandbox: true,

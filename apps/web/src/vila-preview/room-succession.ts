@@ -6,7 +6,7 @@ type Context={client:PilotClientPort;room:RoomRecord;joined:boolean;invitation?:
 type Grant=SuccessionState['grant'];
 type Authority=Grant&{fingerprint:string};
 type Authorities={current?:Authority;next?:Authority};
-type RecordState={state:SuccessionState;client:PilotClientPort;proof:string;authority:Authorities;generation:number;prepared?:string;artwork?:string;work?:Promise<void>;error?:string};
+type RecordState={state:SuccessionState;client:PilotClientPort;proof:string;authority:Authorities;generation:number;prepared?:string;artwork?:string;work?:Promise<void>;error?:string;retry?:ReturnType<typeof setTimeout>;failures?:number};
 type Bookmark=Authorities&{roomId:string;ownerId:string;code:string;createdAt:number};
 type Options={bridge:DirectBridge;context(roomId:string):Context|undefined;needsRecovery(roomId:string):void;storage?:Pick<Storage,'getItem'|'setItem'>};
 const bookmarkKey='oleaf.succession.owners.v2';
@@ -52,7 +52,8 @@ export class RoomSuccession {
   const previous=this.records.get(state.roomId);
   if(previous&&(state.term<previous.state.term||state.term===previous.state.term&&state.revision<previous.state.revision))return;
   if(previous&&state.term===previous.state.term&&state.coordinatorId!==previous.state.coordinatorId)return;
-  const record=previous??{state,client,proof:'',authority:{},generation:0};
+  const record:RecordState=previous??{state,client,proof:'',authority:{},generation:0};
+  if(record.state.stateId!==state.stateId||record.client!==client){clearTimeout(record.retry);record.retry=undefined;record.failures=0;}
   if(record.client!==client){record.generation++;record.prepared=undefined;}
   record.state=state;record.client=client;record.proof=client.getSessionProof?.(state.roomId)??'';
   const serving=invitationAuthority(context.invitation),elected=invitationAuthority(successor(state)?.invitation);
@@ -68,10 +69,10 @@ export class RoomSuccession {
    while(this.bookmarks.size>32)this.bookmarks.delete(this.bookmarks.keys().next().value!);
    this.persistBookmarks();
   }
-  if(context.joined&&(state.delegated||!(context.room.members??[]).some(m=>m.id===state.coordinatorId))&&successor(state))
+  if(context.joined&&state.delegated&&successor(state))
    this.options.needsRecovery(state.roomId);
   if(context.joined&&client.identity.id!==state.coordinatorId&&record.proof&&this.options.bridge.prepareSuccession&&
-    (record.prepared!==state.stateId||record.artwork!==this.artwork(record).signature)&&!record.work){
+    (record.prepared!==state.stateId||record.artwork!==this.artwork(record).signature)&&!record.work&&!record.retry){
    const source=record.client,stateId=record.state.stateId,work=this.prepare(record);record.work=work;
    void work.finally(()=>{if(record.work===work){record.work=undefined;
     if(!this.closed&&(record.client!==source||record.state.stateId!==stateId))this.observe(record.client,record.state);
@@ -111,10 +112,19 @@ export class RoomSuccession {
     if(prepared.roomId!==state.roomId||prepared.peerId!==client.identity.id||prepared.stateId!==state.stateId)throw new Error('Resposta de continuidade inválida.');
     await client.request('successionReady',{roomId:state.roomId,stateId:state.stateId,invitation:prepared.invitation});
     if(record.generation!==generation||this.closed)return;
-    record.prepared=state.stateId;record.artwork=signature;record.error=undefined;
+    record.prepared=state.stateId;record.artwork=signature;record.error=undefined;record.failures=0;clearTimeout(record.retry);record.retry=undefined;
    }catch(error){
     if(!this.closed&&record.generation===generation&&record.state.stateId!==state.stateId)continue;
-    record.error=error instanceof Error?error.message:'Não foi possível preparar a continuidade.';return;
+    record.error=error instanceof Error?error.message:'Não foi possível preparar a continuidade.';
+    if(!this.closed&&record.generation===generation&&this.options.context(state.roomId)?.joined){
+     if(state.grant.expiresAt<=Date.now()||error instanceof Error&&('code' in error&&['NOT_ALLOWED','UNAUTHORIZED','ROOM_NOT_FOUND'].includes(String(error.code))))return;
+     const attempt=record.failures=Math.min(5,(record.failures??0)+1);
+     if(!record.retry)record.retry=setTimeout(()=>{
+      record.retry=undefined;
+      if(!this.closed&&record.generation===generation&&this.options.context(state.roomId)?.joined)this.observe(record.client,record.state);
+     },Math.min(15000,1000*2**(attempt-1)));
+    }
+    return;
    }
   }
  }
@@ -138,8 +148,8 @@ export class RoomSuccession {
  proof(roomId:string){return this.records.get(roomId)?.proof??this.restoredOwner(roomId)?.proof;}
  private persistBookmarks(){try{this.options.storage?.setItem(bookmarkKey,JSON.stringify([...this.bookmarks.values()]));}catch{/* In-memory handover remains available. */}}
  private async release(record:RecordState){try{await this.options.bridge.releaseSuccession?.({roomId:record.state.roomId,proof:record.proof});}catch{/* Runtime close also releases its own replicas. */}}
- stop(roomId:string){const r=this.records.get(roomId);if(r){r.generation++;r.prepared=undefined;void this.release(r);}}
+ stop(roomId:string){const r=this.records.get(roomId);if(r){clearTimeout(r.retry);r.retry=undefined;r.generation++;r.prepared=undefined;void this.release(r);}}
  forget(roomId:string){this.stop(roomId);this.records.delete(roomId);this.bookmarks.delete(roomId);this.persistBookmarks();}
  settled(roomId:string){return this.records.get(roomId)?.work??Promise.resolve();}
- close(){this.closed=true;for(const r of this.records.values()){r.generation++;void this.release(r);}this.records.clear();}
+ close(){this.closed=true;for(const r of this.records.values()){clearTimeout(r.retry);r.generation++;void this.release(r);}this.records.clear();}
 }

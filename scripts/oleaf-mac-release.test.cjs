@@ -26,12 +26,12 @@ test('a signed release requires signing and notarization instead of silently pro
   assert.notEqual(config.mac.identity,null);
   assert.match(fs.readFileSync(config.mac.entitlements,'utf8'),/<key>com\.apple\.security\.device\.camera<\/key>\s*<true\s*\/>/);
 });
-test('Mac packaging includes source and excludes a legacy connection profile',()=>{
+test('Mac packaging keeps source separate and excludes a legacy connection profile',()=>{
   const config=macInstallerConfiguration(root,{
     output:'/owned/output',application:'/owned/app',source:'/owned/source',
     connectionProfile:'/owned/private/oleaf-connection.json',
   });
-  assert.deepEqual(config.extraResources,[{from:'/owned/source',to:'Codigo-fonte'}]);
+  assert.deepEqual(config.extraResources,[]);
 });
 test('the manual Mac workflow builds a direct DMG on a standard Apple Silicon runner',()=>{
   const workflow=fs.readFileSync(path.join(root,'.github/workflows/macos.yml'),'utf8');
@@ -59,4 +59,11 @@ test('rejects a packaged legacy connection profile before distributing the app',
     signalUrl:'wss://example.test/signal',accessKey:'a'.repeat(48),
   }));
   assert.throws(()=>validateMacApplication(bundle,'0.5.0'),/privad.*oleaf-connection/i);
+});
+test('rejects a bundle with the separate source tree embedded in Resources',t=>{
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'oleaf-mac-test-'));
+  t.after(()=>fs.rmSync(temp,{recursive:true,force:true}));
+  const bundle=path.join(temp,'OLeaf.app');
+  fs.mkdirSync(path.join(bundle,'Contents/Resources/Codigo-fonte'),{recursive:true});
+  assert.throws(()=>validateMacApplication(bundle,'1.0.3'),/fonte.*separad/i);
 });

@@ -1,29 +1,22 @@
 import {
   Check,
   Info,
-  Monitor,
-  Moon,
+  LockKeyhole,
+  Play,
+  Volume2,
+  ChartNoAxesColumn,
+  Leaf,
   Palette,
   Sparkles,
-  Sun,
 } from "lucide-react";
 import { useRef, useState, type ReactNode, type MouseEvent } from "react";
-import { type Preferences, type Theme } from "./appearance";
-import { Switch, Modal } from "./components";
+import { environments, selectEnvironment, selectTheme, unlockSecret, type Preferences } from "./appearance";
+import { Switch } from "./components";
 import { LeafMark } from "./LeafArtwork";
 import { oleafVersion } from "./version";
 import { ColorPicker } from "./ColorPicker";
-import creditsPhoto from "./assets/credits.jpg";
-import creditsSunglasses from "./assets/credits-sunglasses.png";
-const colors = [
-  ["Vermelho padrão", null],
-  ["Azul", "#5895F8"],
-  ["Turquesa", "#24C2B8"],
-  ["Verde", "#7BD18D"],
-  ["Roxo", "#A681F8"],
-  ["Rosa", "#F48AC5"],
-  ["Laranja", "#F6A567"],
-] as const;
+import { CreditLeaves, CreditsPanel } from "./CreditsPanel";
+import "./settings-refinement.css";
 export function SettingsView({
   preferences,
   onChange,
@@ -52,6 +45,9 @@ export function SettingsView({
   const creditsButton = useRef<HTMLButtonElement>(null),
     customButton = useRef<HTMLButtonElement>(null);
   const current = draft === undefined ? preferences.accent : draft;
+  const illustrated = preferences.theme === "dark";
+  const environment = environments.find(env => env.id === preferences.environment)!;
+  const customAccentSelected = illustrated ? current !== environment.accent : !environments.some(env => env.accent === current);
   const cancel = () => {
     onCancelColor();
     setCustom(false);
@@ -60,9 +56,6 @@ export function SettingsView({
     <div className="of-settings">
       <header className="v-page-header">
         <div>
-          <div className="v-breadcrumb">
-            Seu espaço <span>/</span> Preferências
-          </div>
           <h1>Configurações</h1>
           <p>Deixe o OLeaf com a sua cara.</p>
         </div>
@@ -80,58 +73,77 @@ export function SettingsView({
             <Sparkles size={15} />
             Aparência
           </h2>
-          <div className="v-setting-card">
+          <div className="appearance-panel"><div className="v-setting-card">
             <strong>Tema</strong>
             <p>Um ambiente para cada momento.</p>
-            <div className="v-segments" role="group" aria-label="Tema">
+            <div className="theme-choices" role="group" aria-label="Tema">
               {(
                 [
-                  ["dark", "Escuro", Moon],
-                  ["ultra", "Ultra escuro", Moon],
-                  ["light", "Claro", Sun],
-                  ["system", "Sistema", Monitor],
+                  ["dark", "Modo Oleaf"],
+                  ["ultra", "Ultra escuro"],
+                  ["light", "Claro"],
+                  ["secret", "Tema secreto"],
                 ] as const
-              ).map(([value, label, Icon]) => (
+              ).map(([value, label]) => (
                 <button
                   key={value}
                   className={preferences.theme === value ? "selected" : ""}
+                  disabled={value === "secret" && !preferences.secretUnlocked}
+                  aria-label={value === "secret" && !preferences.secretUnlocked ? "Tema secreto bloqueado" : label}
+                  aria-description={value === "secret" && preferences.theme === "secret" ? (preferences.secretVariant === "grove" ? "Bosque dourado. Selecione novamente para usar preto liso." : "Preto liso. Selecione novamente para usar o bosque dourado.") : undefined}
+                  title={value === "secret" && preferences.theme === "secret" ? "Alternar entre bosque dourado e preto liso" : undefined}
                   aria-pressed={preferences.theme === value}
-                  onClick={() =>
-                    onChange({ ...preferences, theme: value as Theme })
-                  }
+                  onClick={() => {
+                    cancel();
+                    onChange(selectTheme(preferences, value));
+                  }}
                 >
-                  <Icon size={14} />
+                  <span className={"theme-sample " + value} aria-hidden="true"
+                    data-secret={value === "secret" ? (preferences.secretUnlocked ? preferences.secretVariant : "locked") : undefined}>
+                    {value === "secret" && !preferences.secretUnlocked ? <LockKeyhole size={18}/> : <><i/><b/><em/></>}
+                    {preferences.theme === value && <Check size={15}/>}
+                  </span>
                   {label}
                 </button>
               ))}
             </div>
           </div>
-          <div className="v-setting-card o-color-card">
-            <strong>Cor de destaque</strong>
-            <p>Escolha uma cor pronta ou encontre a sua.</p>
+          {preferences.theme !== "secret" && <div className="v-setting-card o-color-card">
+            <strong>{illustrated ? "Ambiente" : "Cor de destaque"}</strong>
+            <p>{illustrated ? environment.label : "Escolha uma cor pronta ou encontre a sua."}</p>
             <div
               className="v-color-row"
               role="group"
-              aria-label="Cor de destaque"
+              aria-label={illustrated ? "Ambiente" : "Cor de destaque"}
             >
-              {colors.map(([label, value]) => (
+              {environments.map(env => {
+                const selected = illustrated ? environment.id === env.id : current === env.accent;
+                const label = illustrated ? `${env.label}, ${env.color}` : env.color;
+                return (
                 <button
                   key={label}
-                  className={"v-swatch " + (current === value ? "chosen" : "")}
+                  className={"v-swatch " + (selected ? "chosen" : "")}
                   style={
-                    { "--swatch": value ?? "#F0525A" } as React.CSSProperties
+                    { "--swatch": env.accent ?? "#7ED491" } as React.CSSProperties
                   }
                   aria-label={label}
-                  aria-pressed={current === value}
-                  onClick={() => onPreview(value)}
+                  title={label}
+                  aria-pressed={selected}
+                  onClick={() => {
+                    if (illustrated) {
+                      cancel();
+                      onChange(selectEnvironment(preferences, env.id));
+                    } else onPreview(env.accent);
+                  }}
                 >
-                  {current === value && <Check size={18} />}
+                  {selected && <Check size={18} />}
                 </button>
-              ))}
+              );})}
               <button
                 ref={customButton}
-                className={"v-swatch custom " + (custom ? "chosen" : "")}
+                className={"v-swatch custom " + (customAccentSelected ? "chosen" : "")}
                 aria-label="Cor personalizada"
+                aria-pressed={customAccentSelected}
                 aria-expanded={custom}
                 onClick={() => {
                   if (custom) cancel();
@@ -144,7 +156,7 @@ export function SettingsView({
             {custom && (
               <ColorPicker
                 anchor={customButton.current}
-                color={current ?? "#F0525A"}
+                color={current ?? "#7ED491"}
                 onPreview={onPreview}
                 onSave={() => {
                   onSaveColor();
@@ -164,8 +176,9 @@ export function SettingsView({
                 </button>
               </div>
             )}
-          </div>
-          <div className="v-setting-card">
+          </div>}
+          <div className="v-setting-card setting-toggle">
+            <Play aria-hidden="true" size={19}/>
             <Switch
               checked={preferences.animations}
               onChange={(animations) =>
@@ -180,7 +193,8 @@ export function SettingsView({
               </p>
             )}
           </div>
-          <div className="v-setting-card">
+          <div className="v-setting-card setting-toggle">
+            <Volume2 aria-hidden="true" size={19}/>
             <Switch
               checked={preferences.sounds}
               onChange={(sounds) => onChange({ ...preferences, sounds })}
@@ -188,11 +202,13 @@ export function SettingsView({
               description="Avisos ao entrar, sair, compartilhar a tela e usar a câmera."
             />
           </div>
-          <div className="v-setting-card">
+          <div className="v-setting-card setting-toggle">
+            <ChartNoAxesColumn aria-hidden="true" size={19}/>
             <Switch checked={!!preferences.showStats}
               onChange={(showStats)=>onChange({...preferences,showStats})}
               label="Mostrar estatísticas da transmissão"
               description="Resolução e FPS do vídeo selecionado, sobre a imagem." />
+          </div>
           </div>
         </section>
         <section>
@@ -206,53 +222,24 @@ export function SettingsView({
             </span>
             <h2>OLeaf</h2>
             <p>Sua tela. Sua companhia.</p>
-            {onConnectionHelp&&<button type="button" className="btn ghost sm" onClick={onConnectionHelp}>Ajuda de conexão</button>}
             <small>Versão {oleafVersion}</small>
+            {onConnectionHelp&&<button type="button" className="btn ghost sm" onClick={onConnectionHelp}>Ajuda de conexão</button>}
           </div>
-          <button
-            ref={creditsButton}
-            aria-label="Créditos"
-            className="v-setting-card o-credits-button"
-            onClick={() => setCredits(true)}
-          >
-            <strong>Créditos</strong>
-            <span>Conheça quem está por trás do OLeaf →</span>
-          </button>
+          <div className="v-setting-card credits-entry">
+            <CreditLeaves variant="entry" motion={preferences.animations && !reduced && !credits}/>
+            <div><strong>Créditos</strong><p>Conheça quem está por trás do OLeaf.</p></div>
+            <button ref={creditsButton} aria-label="Créditos" className="credits-launch" onClick={() => setCredits(true)}><Leaf size={18}/>Créditos</button>
+          </div>
         </section>
       </div>
       {credits && creditsButton.current && (
-        <Modal
-          title="Créditos"
-          origin={null}
-          returnFocus={creditsButton.current}
-          motion={preferences.animations && !reduced}
-          onClose={() => setCredits(false)}
-          className="o-credits-modal"
-        >
-          <div className="v-modal-body o-credits-body">
-            <div
-              className={
-                "o-photo-scene " +
-                (reduced || !preferences.animations ? "paused" : "")
-              }
-            >
-              <div className="o-photo-spin">
-                <img
-                  className="o-photo-front"
-                  src={creditsPhoto}
-                  alt="Foto de Davi Tuna"
-                />
-                <img className="o-photo-back" src={creditsSunglasses} alt="Foto de Davi Tuna de óculos" />
-              </div>
-            </div>
-            <h3>Davi Tuna / tiotukas</h3>
-            <p>
-              Discord: <strong>tiotukas_</strong>
-            </p>
-            <p>visual: mkrbv</p>
-            <span className="o-production">TTKPRODUCTIONS</span>
-          </div>
-        </Modal>
+        <CreditsPanel opener={creditsButton.current} motion={preferences.animations && !reduced}
+          onUnlock={() => {
+            cancel();
+            onChange(unlockSecret(preferences));
+          }}
+          secretUnlocked={preferences.secretUnlocked}
+          onClose={() => setCredits(false)}/>
       )}
     </div>
   );

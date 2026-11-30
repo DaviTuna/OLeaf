@@ -1,4 +1,8 @@
 const path = require("node:path");
+function normalizeTrayAppearance(value) {
+  const color=(input,fallback)=>typeof input==='string'&&/^#[a-f\d]{6}$/i.test(input)?input.toUpperCase():fallback;
+  return {theme:['dark','ultra','light','secret'].includes(value?.theme)?value.theme:'dark',accent:color(value?.accent,'#7ED491'),onAccent:color(value?.onAccent,'#141414')};
+}
 function attachBackgroundClose(app, window) {
   let quitting = false;
   app.on("before-quit", () => {
@@ -144,7 +148,7 @@ function registerTray({
       popup.setBounds(bounds);
       lastBounds = bounds;
     }
-    if (!popup.isVisible()) { popup.show(); popup.focus(); }
+    if (!popup.isVisible()) { popup.show(); popup.focus(); popup.webContents.send('oleaf:tray:shown'); }
   });
   tray.on("click", show);
   tray.on("right-click", () => void menu());
@@ -180,8 +184,10 @@ function registerTray({
       camera: value?.camera === true,
       roomName: typeof value?.roomName === "string" ? value.roomName.slice(0,40) : "",
       audio: value?.audio === true,
+      animations: value?.animations !== false,
+      appearance: normalizeTrayAppearance(value?.appearance),
     };
-    if (Object.keys(nextStatus).every(key => nextStatus[key] === status[key])) return;
+    if (Object.keys(nextStatus).every(key => key==='appearance'?JSON.stringify(nextStatus[key])===JSON.stringify(status[key]):nextStatus[key] === status[key])) return;
     status = nextStatus;
     tray.setToolTip(
       `OLeaf${status.screen ? " · Transmitindo" : ""}${status.camera ? " · Câmera ligada" : ""}`,
@@ -196,4 +202,4 @@ function registerTray({
   });
   return { show };
 }
-module.exports = { attachBackgroundClose, registerTray };
+module.exports = { attachBackgroundClose, registerTray, normalizeTrayAppearance };

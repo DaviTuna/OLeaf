@@ -23,9 +23,9 @@ function fixture(t) {
   });
   return {
     storagePath,
-    async start() {
+    async start(options = {}) {
       await pilot?.close();
-      pilot = createPilotServer({ accessKey, port: 0, storagePath });
+      pilot = createPilotServer({ accessKey, port: 0, storagePath, ...options });
       return (await pilot.start()).port;
     },
   };
@@ -90,6 +90,21 @@ test("restart preserves the invite, artwork, known rooms and owner while ending 
   assert.equal((await fresh.request("lookup", { code })).error.code, "NOT_FOUND");
 });
 
+test("full banner and framing survive sharing and restart without a private source cache", {timeout:8000}, async t=>{
+  const store=fixture(t);
+  const banner="data:image/jpeg;base64,"+fs.readFileSync(join(__dirname,"../apps/web/public/oleaf/forest-home.jpg")).toString("base64");
+  const framing={x:.18,y:.82,zoom:1.65};
+  let port=await store.start(),owner=await connect(port);
+  const response=await Promise.race([owner.request("create",{...input,visual:{banner,bannerFraming:framing}}),new Promise(resolve=>setTimeout(()=>resolve({ok:false,error:{message:"request timed out"}}),1500))]);
+  assert.equal(response.ok,true,JSON.stringify(response.error));
+  const room=response.result,guest=await connect(port);
+  assert.deepEqual((await guest.request("lookup",{code:room.code})).result.visual.bannerFraming,framing);
+  assert.equal((await guest.request("roomAsset",{roomId:room.id,assetId:room.visual.bannerId})).result,banner);
+  port=await store.start();owner=await connect(port,owner.welcome.resumeToken);
+  assert.deepEqual(owner.welcome.rooms[0].visual.bannerFraming,framing);
+  assert.equal((await owner.request("roomAsset",{roomId:room.id,assetId:room.visual.bannerId})).result,banner);
+});
+
 test("write failure leaves the previous room visible and a retry works", async t => {
   const store = fixture(t);
   const owner = await connect(await store.start());
@@ -106,6 +121,33 @@ test("write failure leaves the previous room visible and a retry works", async t
     fs.writeFileSync(store.storagePath, saved);
   }
   assert.equal((await owner.request("update", { id: room.id, input: { ...input, name: "Retry" } })).ok, true);
+});
+
+for (const guestFirst of [true,false]) test('idle owner checkpoints follow room changes with guest first = '+guestFirst, async t=>{
+  const writes=[];
+  const port=await fixture(t).start({directMode:true,onCheckpoint:state=>writes.push(state)});
+  const first=await connect(port),second=await connect(port);
+  const [owner,guest]=guestFirst?[second,first]:[first,second];
+  const {result:idle}=await owner.request('create',{...input,join:false});
+  const {result:active}=await owner.request('create',{...input,name:'Active'});
+  writes.length=0;
+  await owner.request('sharing',{roomId:active.id,sharing:false});
+  assert.deepEqual(writes.map(s=>s.roomId),[active.id]);
+  await owner.request('name',{name:'Updated owner'});
+  assert.ok(writes.some(s=>s.roomId===idle.id&&s.members.some(m=>m.identity.name==='Updated owner')));
+  writes.length=0;
+  await owner.request('update',{id:idle.id,input:{...input,name:'Renamed idle room'}});
+  assert.ok(writes.some(s=>s.roomId===idle.id&&s.room.name==='Renamed idle room'));
+  const previousGrant=writes.find(s=>s.roomId===idle.id).grant;
+  const clock=t.mock.method(Date,'now',()=>previousGrant.expiresAt+1);
+  try {
+    writes.length=0;
+    await owner.request('sharing',{roomId:active.id,sharing:false});
+    assert.ok(writes.some(s=>s.roomId===idle.id&&s.grant.token!==previousGrant.token));
+  } finally { clock.mock.restore(); }
+  writes.length=0;
+  await guest.request('join',{code:idle.code});
+  assert.equal(writes.filter(s=>s.roomId===idle.id&&s.members.length===2).length,2);
 });
 
 test("invalid state is preserved for recovery", t => {

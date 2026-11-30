@@ -8,6 +8,16 @@ function load(href: string, isMainFrame = true, platform = "win32") {
   return { exposed, invoke };
 }
 describe("OLeaf preload bridge", () => {
+  it('forwards invitation copying through the restricted native bridge',()=>{
+    const {exposed,invoke}=load('http://127.0.0.1:1470/preview.html');
+    exposed.get('vilaWindow')!.copyInvitation!('ABCDEFGH');
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('oleaf:invitation:copy','ABCDEFGH');
+  });
+  it('provides an argument-free creator link command on the owner page',()=>{
+    const {exposed,invoke}=load('http://127.0.0.1:1470/preview.html');
+    exposed.get('vilaWindow')!.openCreatorInstagram!();
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('oleaf:creator:instagram');
+  });
   it("provides the actual desktop platform only on the owner page",()=>{
     expect(load("http://127.0.0.1:1470/preview.html",true,"darwin").exposed.get("vilaWindow")?.platform).toBe("darwin");
     expect(load("http://127.0.0.1:1470/preview.html",true,"win32").exposed.get("vilaWindow")?.platform).toBe("win32");

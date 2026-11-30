@@ -50,7 +50,7 @@
 .v-page-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 10px; padding-top: 22px; }.v-page-actions>.btn { font-size: 11px; }
 .v-main:focus { outline: none; }.v-sidebar-empty { padding: 6px 12px; margin: 0; color: var(--muted); font-size: 10px; line-height: 1.8; }
 .v-room-state { display: grid; place-items: center; min-height: 300px; color: var(--muted); font-size: 12px; }
-.v-first-room { width: 100%; max-width: 840px; align-self: center; border-style: solid; }.v-first-room h2 { font-size: 24px; letter-spacing: -.5px; }.v-first-room p { max-width: 370px; margin-left: auto; margin-right: auto; line-height: 1.9; }
+.v-first-room { width: 100%; max-width: 840px; align-self: center; border-style: solid; }.v-first-room h2 { font-size: 24px; letter-spacing: -.5px; }.v-first-room.v-empty p { max-width: 370px; margin-left: auto; margin-right: auto; line-height: 1.9; }
 .v-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .v-room-detail { position: sticky; top: 20px; }.v-room-detail .v-room-illustration { height: 140px; }
 .v-room-manage { display: flex; align-items: center; gap: 8px; margin-top: 16px; }.v-room-manage .btn { margin-right: auto; }.v-delete-room:hover { color: var(--danger); }

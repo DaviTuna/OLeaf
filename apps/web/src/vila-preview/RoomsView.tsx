@@ -1,7 +1,7 @@
+import {RoomBanner} from "./RoomBanner";
 import { Link, MonitorUp, Plus, RefreshCw, Search } from "lucide-react";
 import {
   useMemo,
-  useLayoutEffect,
   useState,
   useRef,
   type MouseEvent,
@@ -10,6 +10,7 @@ import { Avatar } from "./components";
 import type { Room } from "./rooms";
 import { RoomMenu, type RoomAction as Action } from "./RoomMenu";
 import { RoomVisual } from "./RoomVisual";
+import {useLayoutMotion} from './layout-motion';
 import {
   usePersonalRooms,
   moveRoom,
@@ -31,6 +32,8 @@ export function RoomsView({
   onRetry,
   onRetryAssets,
   onCopyInvite,
+  query,
+  onQuery,
 }: {
   rooms: Room[];
   selected: string | null;
@@ -49,40 +52,17 @@ export function RoomsView({
   onRetry(): void;
   onRetryAssets?(): void;
   onCopyInvite?(roomId:string):Promise<string>;
+  query?: string;
+  onQuery?(query:string):void;
 }) {
-  const [search, setSearch] = useState("");
+  const [localSearch, setLocalSearch] = useState("");
+  const search=query??localSearch,setSearch=onQuery??setLocalSearch;
   const ordered = usePersonalRooms(rooms);
   const [drag, setDrag] = useState("");
   const [target, setTarget] = useState("");
   const [notice, setNotice] = useState("");
   const suppressClick = useRef(0);
   const listRef = useRef<HTMLElement>(null);
-  const previousPositions = useRef(new Map<string, DOMRect>());
-  useLayoutEffect(() => {
-    const cards =
-      listRef.current?.querySelectorAll<HTMLElement>("[data-room-id]");
-    if (!cards) return;
-    const previous = previousPositions.current;
-    previousPositions.current = new Map();
-    for (const card of cards) {
-      const id = card.dataset.roomId!;
-      const rect = card.getBoundingClientRect();
-      previousPositions.current.set(id, rect);
-      const before = previous.get(id);
-      if (!before || document.documentElement.classList.contains("no-anim"))
-        continue;
-      const dx = before.left - rect.left,
-        dy = before.top - rect.top;
-      if (Math.abs(dx) + Math.abs(dy) > 4)
-        card.animate?.(
-          [
-            { transform: "translate(" + dx + "px," + dy + "px)" },
-            { transform: "none" },
-          ],
-          { duration: 150, easing: "ease-out" },
-        );
-    }
-  }, [ordered]);
   const move = (from: string, to: string) => {
     const ids = ordered.map((room) => room.id);
     const next = moveRoom(ids, from, to);
@@ -102,13 +82,11 @@ export function RoomsView({
         .includes(query),
     );
   }, [ordered, search]);
+  useLayoutMotion(listRef,filtered.map(r=>r.id).join('|'),'[data-room-id]',true);
   const disabled = loading || busy || !!error;
   const header = (
     <header className="v-page-header">
       <div>
-        <div className="v-breadcrumb">
-          Seu espaço <span>/</span> Conexões
-        </div>
         <h1>Salas</h1>
         <p>Seu espaço para compartilhar tela.</p>
       </div>
@@ -194,7 +172,7 @@ export function RoomsView({
               key={room.id}
               data-room-id={room.id}
               style={roomAccentStyle(room.visual)}
-              className={"of-card" + (target === room.id ? " drop-target" : "")}
+              className={"of-card" + (joinedRoomIds.includes(room.id)?" is-joined":"") + (target === room.id ? " drop-target" : "")}
               onDragOver={(e) => {
                 if (drag) {
                   e.preventDefault();
@@ -251,19 +229,12 @@ export function RoomsView({
               >
                 <span className="of-card-head">
                   {room.visual.banner && (
-                    <img
-                      className="of-banner"
-                      src={room.visual.banner}
-                      alt=""
-                      draggable={false}
-                    />
+                    <RoomBanner className="of-banner" visual={room.visual}/>
                   )}
                   <RoomVisual kind={room.kind} visual={room.visual} />
                 </span>
                 <strong>{room.name}</strong>
-                {room.description && (
-                  <span className="of-description">{room.description}</span>
-                )}
+                <span className="of-description">{room.description}</span>
                 <span className="of-card-foot">
                   <span
                     className="of-stack"
@@ -287,8 +258,10 @@ export function RoomsView({
                   </span>
                 </span>
               </button>
-              {room.connectionError && <div className="of-asset-error" role="status">{room.connectionError}</div>}
-              {room.assetError && <div className="of-asset-error" role="status"><span>{room.assetError}</span><button type="button" onClick={onRetryAssets}>Tentar novamente</button></div>}
+              {(room.connectionError||room.assetError)&&<div className="of-card-notices">
+                {room.connectionError&&<div className="of-asset-error" role="status">{room.connectionError}</div>}
+                {room.assetError&&<div className="of-asset-error" role="status"><span>{room.assetError}</span><button type="button" onClick={onRetryAssets}>Tentar novamente</button></div>}
+              </div>}
               <RoomMenu
                 {...{ room, busy, onJoin, onEdit, onInvite, onDelete, onCopyInvite }}
               />

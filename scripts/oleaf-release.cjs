@@ -9,7 +9,7 @@ const requiredApplicationFiles = [
   'preview.cjs', 'preview-platform.cjs', 'preview-preload.cjs', 'preview-capture.cjs', 'preview-audio.cjs', 'preview-mac-audio.cjs',
   'preview-config.cjs', 'preview-web.cjs', 'preview-local-pilot.cjs', 'preview-pilot.cjs',
   'preview-direct.cjs', 'preview-direct-ipc.cjs', 'preview-tray.cjs', 'tray-preload.cjs',
-  'tray-renderer.js', 'tray.html', 'bin/vila-audio-router.exe', 'web/preview.html',
+  'tray-renderer.js', 'tray.html', 'tray.css', 'bin/vila-audio-router.exe', 'web/preview.html',
   'build/icon.png', 'build/icon.ico', 'build/oleaf.svg',
 ];
 const applicationPrefix = 'resources/app/';

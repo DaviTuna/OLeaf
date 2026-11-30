@@ -658,6 +658,66 @@ describe("MeshWebRTCTransport", () => {
     await transport.disconnect();
   });
 
+  it.each(["a", "z"])("recreates an unexpectedly closed connection on side %s when the control channel closes", async localId => {
+    vi.useFakeTimers();
+    const callbacks = { ...events(), onDataMessage: vi.fn(), onPeerReset: vi.fn() };
+    const transport = new MeshWebRTCTransport(localId, [], callbacks);
+    for (const peerId of ["b", "c"]) {
+      await transport.connect(peerId, true);
+      await transport.acceptAnswer(peerId, { type: "answer", sdp: "answer" });
+    }
+    const [closed, healthy] = FakePeerConnection.instances;
+    for (const [pc, channel] of [[closed, FakePeerConnection.dataChannels[0]], [healthy, FakePeerConnection.dataChannels[1]]] as const) {
+      pc!.connectionState = "connected";
+      pc!.onconnectionstatechange?.();
+      channel!.open();
+    }
+    // RTCPeerConnection.close() need not emit connectionstatechange locally.
+    // SCTP closing still identifies the current connection as irrecoverably closed.
+    closed!.close();
+    FakePeerConnection.dataChannels[0]!.close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callbacks.onPeerReset.mock.calls).toEqual([["b"]]);
+    expect(FakePeerConnection.instances).toHaveLength(3);
+    expect(healthy!.connectionState).toBe("connected");
+    expect(FakePeerConnection.restartIceCalls).toBe(1);
+    await transport.disconnect();
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(callbacks.onPeerReset.mock.calls).toEqual([["b"]]);
+  });
+
+  it("recreates a closed connection reported by connectionstatechange without a control channel", async () => {
+    vi.useFakeTimers();
+    const callbacks = { ...events(), onPeerReset: vi.fn() };
+    const transport = new MeshWebRTCTransport("z", [], callbacks);
+    await transport.connect("b", false);
+    const pc = FakePeerConnection.instances[0]!;
+    pc.close();
+    pc.onconnectionstatechange?.();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callbacks.onPeerReset).toHaveBeenCalledExactlyOnceWith("b");
+    expect(FakePeerConnection.instances).toHaveLength(2);
+    await transport.disconnect();
+  });
+
+  it("cancels queued closed-peer recovery when that member leaves and reconnects", async () => {
+    vi.useFakeTimers();
+    const callbacks = { ...events(), onDataMessage: vi.fn(), onPeerReset: vi.fn() };
+    const transport = new MeshWebRTCTransport("a", [], callbacks);
+    await transport.connect("b", true);
+    const old = FakePeerConnection.instances[0]!;
+    old.close();
+    FakePeerConnection.dataChannels[0]!.close();
+    await transport.disconnect("b");
+    await transport.connect("b", true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callbacks.onPeerReset).not.toHaveBeenCalled();
+    expect(FakePeerConnection.instances).toHaveLength(2);
+    await transport.disconnect();
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(callbacks.onPeerReset).not.toHaveBeenCalled();
+  });
+
   it("does not let a departing generation's watchdog reset its replacement", async () => {
     vi.useFakeTimers();
     const callbacks = { ...events(), onDataMessage: vi.fn(), onPeerReset: vi.fn() };

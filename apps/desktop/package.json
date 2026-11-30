@@ -1,6 +1,6 @@
 {
   "name": "@risk/desktop",
-  "version": "0.5.1",
+  "version": "1.0.3",
   "private": true,
   "description": "OLeaf â€” Compartilhamento de tela direto entre amigos",
   "homepage": "https://github.com/xxsamboladiones/Risk-P2P",
@@ -39,6 +39,7 @@
       "preview*.cjs",
       "tray-preload.cjs",
       "tray-renderer.js",
+      "tray.css",
       "tray.html",
       "build/icon.*",
       "build/oleaf.svg"

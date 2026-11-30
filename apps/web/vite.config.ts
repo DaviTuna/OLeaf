@@ -132,6 +132,11 @@ export default defineConfig(({ command, mode }) => {
     entryPoints.main = fileURLToPath(new URL("./index.html", import.meta.url));
   return {
     base: "./",
+    resolve: {alias: [
+      {find:/^@risk\/(protocol|shared|rtc|types)$/,replacement:envDir+"packages/$1/src/index.ts"},
+      {find:/^@risk\/(protocol|shared|rtc|types)\/(.+)$/,replacement:envDir+"packages/$1/src/$2.ts"},
+    ]},
+
     envDir: previewOnly ? false : envDir,
     envPrefix: previewOnly ? [] : "VITE_",
     // Em desenvolvimento o Vite injeta CSS em <style>. Um nonce permite esses
@@ -152,7 +157,7 @@ export default defineConfig(({ command, mode }) => {
     build: {
       rollupOptions: {
         input: entryPoints,
-        output: {
+        output: previewOnly ? {} : {
           manualChunks(id) {
             if (!id.includes("node_modules")) return undefined;
             if (id.includes("@supabase")) return "vendor-supabase";

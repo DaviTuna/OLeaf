@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Camera, Save, Trash2, UserRound } from "lucide-react";
+import { Camera, Check, Save, Trash2, UserRound } from "lucide-react";
 import type { PilotClientPort } from "./pilot-client";
 import { roomErrorMessage, RoomError } from "./rooms";
 import {
@@ -356,7 +356,7 @@ export function PilotSettings({ client }: { client: PilotClientPort }) {
             className="input"
             aria-label="Seu nome para os participantes"
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => {setName(event.target.value);if(notice==='Nome salvo.')setNotice('');}}
             minLength={1}
             maxLength={40}
             required
@@ -364,8 +364,8 @@ export function PilotSettings({ client }: { client: PilotClientPort }) {
           />
         </label>
         <button className="btn primary sm" type="submit" disabled={disabled}>
-          <Save size={15} />
-          {pending ? "Salvando…" : "Salvar nome"}
+          {notice==='Nome salvo.' ? <Check size={15}/> : <Save size={15} />}
+          {pending ? "Salvando…" : notice==='Nome salvo.' ? "Salvo" : "Salvar nome"}
         </button>
       </form>
       {(error || state.error) && (
@@ -373,7 +373,7 @@ export function PilotSettings({ client }: { client: PilotClientPort }) {
           {error || state.error}
         </p>
       )}
-      {notice && (
+      {notice && notice!=='Nome salvo.' && (
         <p className="v-profile-notice" role="status">
           {notice}
         </p>

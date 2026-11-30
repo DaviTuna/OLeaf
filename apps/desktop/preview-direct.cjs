@@ -4,9 +4,9 @@ var __commonJS = (cb, mod) => function __require() {
   return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
 };
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/constants.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/constants.js
 var require_constants = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/constants.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/constants.js"(exports2, module2) {
     "use strict";
     var BINARY_TYPES = ["nodebuffer", "arraybuffer", "fragments"];
     var hasBlob = typeof Blob !== "undefined";
@@ -27,9 +27,9 @@ var require_constants = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/buffer-util.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/buffer-util.js
 var require_buffer_util = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/buffer-util.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/buffer-util.js"(exports2, module2) {
     "use strict";
     var { websocketMask, websocketUnmask } = require("http");
     var { EMPTY_BUFFER } = require_constants();
@@ -112,9 +112,9 @@ var require_buffer_util = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/limiter.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/limiter.js
 var require_limiter = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/limiter.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/limiter.js"(exports2, module2) {
     "use strict";
     var kDone = Symbol("kDone");
     var kRun = Symbol("kRun");
@@ -162,9 +162,9 @@ var require_limiter = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/permessage-deflate.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/permessage-deflate.js
 var require_permessage_deflate = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/permessage-deflate.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/permessage-deflate.js"(exports2, module2) {
     "use strict";
     var zlib = require("zlib");
     var bufferUtil = require_buffer_util();
@@ -545,9 +545,9 @@ var require_permessage_deflate = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/validation.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/validation.js
 var require_validation = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/validation.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/validation.js"(exports2, module2) {
     "use strict";
     var { isUtf8 } = require("buffer");
     var { hasBlob } = require_constants();
@@ -746,9 +746,9 @@ var require_validation = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/receiver.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/receiver.js
 var require_receiver = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/receiver.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/receiver.js"(exports2, module2) {
     "use strict";
     var { Writable } = require("stream");
     var PerMessageDeflate = require_permessage_deflate();
@@ -1370,9 +1370,9 @@ var require_receiver = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/sender.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/sender.js
 var require_sender = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/sender.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/sender.js"(exports2, module2) {
     "use strict";
     var { Duplex } = require("stream");
     var { randomFillSync } = require("crypto");
@@ -1866,9 +1866,9 @@ var require_sender = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/event-target.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/event-target.js
 var require_event_target = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/event-target.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/event-target.js"(exports2, module2) {
     "use strict";
     var { kForOnEventAttribute, kListener } = require_constants();
     var kCode = Symbol("kCode");
@@ -2095,9 +2095,9 @@ var require_event_target = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/extension.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/extension.js
 var require_extension = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/extension.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/extension.js"(exports2, module2) {
     "use strict";
     var { tokenChars } = require_validation();
     function push(dest, name, elem) {
@@ -2248,9 +2248,9 @@ var require_extension = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/websocket.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/websocket.js
 var require_websocket = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/websocket.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/websocket.js"(exports2, module2) {
     "use strict";
     var EventEmitter = require("events");
     var https2 = require("https");
@@ -3184,9 +3184,9 @@ var require_websocket = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/stream.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/stream.js
 var require_stream = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/stream.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/stream.js"(exports2, module2) {
     "use strict";
     var WebSocket2 = require_websocket();
     var { Duplex } = require("stream");
@@ -3282,9 +3282,9 @@ var require_stream = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/subprotocol.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/subprotocol.js
 var require_subprotocol = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/subprotocol.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/subprotocol.js"(exports2, module2) {
     "use strict";
     var { tokenChars } = require_validation();
     function parse(header) {
@@ -3327,9 +3327,9 @@ var require_subprotocol = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/websocket-server.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/websocket-server.js
 var require_websocket_server = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/websocket-server.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/lib/websocket-server.js"(exports2, module2) {
     "use strict";
     var EventEmitter = require("events");
     var http2 = require("http");
@@ -3731,9 +3731,9 @@ var require_websocket_server = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ws@8.23.0/node_modules/ws/index.js
+// ../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/index.js
 var require_ws = __commonJS({
-  "node_modules/.pnpm/ws@8.23.0/node_modules/ws/index.js"(exports2, module2) {
+  "../../node_modules/.pnpm/ws@8.23.0/node_modules/ws/index.js"(exports2, module2) {
     "use strict";
     var createWebSocketStream = require_stream();
     var extension = require_extension();
@@ -3905,7 +3905,48 @@ var require_room_authority = __commonJS({
     function validRendezvous(value, { nonce, fingerprint, roomId, code }, members) {
       return value?.action === "rendezvous" && value.nonce === nonce && value.fingerprint === fingerprint && value.roomId === roomId && value.code === code && Number.isSafeInteger(value.at) && Math.abs(Date.now() - value.at) <= 5 * 6e4 && members.some((member) => member.publicKey && member.publicKey === value.publicKey) && valid(value, value.publicKey);
     }
-    module2.exports = { canonical, seal, valid, validRendezvous, createKey, memberKey, memberPublic };
+    function admissionPath(state, key) {
+      const byKey = new Map(state.members.map((member) => [member.publicKey, member.admission]));
+      const path2 = [], seen = /* @__PURE__ */ new Set();
+      while (key && key !== state.authority?.publicKey && path2.length < 32 && !seen.has(key)) {
+        const cert = byKey.get(key);
+        if (!cert) return [];
+        path2.unshift(cert);
+        seen.add(key);
+        key = cert.publicKey;
+      }
+      return key === state.authority?.publicKey ? path2 : [];
+    }
+    function verifiedPath(path2, root, room, ownerHash) {
+      if (!root || !Array.isArray(path2) || !path2.length || path2.length > 32) return false;
+      let issuer = root;
+      const ids = /* @__PURE__ */ new Set(), keys = /* @__PURE__ */ new Set([root]), hashes = /* @__PURE__ */ new Set();
+      for (const cert of path2) {
+        if (!cert || cert.action !== "admit" || cert.roomId !== room.id || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(cert.memberId) || typeof cert.memberKey !== "string" || !/^[A-Za-z0-9_-]{59}$/.test(cert.memberKey) || !/^[a-f0-9]{64}$/.test(cert.tokenHash) || ids.has(cert.memberId) || keys.has(cert.memberKey) || hashes.has(cert.tokenHash) || cert.memberId === room.ownerId && (issuer !== root || ownerHash && cert.tokenHash !== ownerHash) || ownerHash && cert.tokenHash === ownerHash && cert.memberId !== room.ownerId || !valid(cert, issuer)) return false;
+        ids.add(cert.memberId);
+        keys.add(cert.memberKey);
+        hashes.add(cert.tokenHash);
+        issuer = cert.memberKey;
+      }
+      return true;
+    }
+    function validAdmissions(state) {
+      const members = state.members.filter((member) => member.admission);
+      if (!members.length) return true;
+      const paths = /* @__PURE__ */ new Map(), root = state.authority?.publicKey;
+      for (const member of members) {
+        const cert = member.admission;
+        if (cert.memberKey !== member.publicKey || cert.memberId !== member.identity.id || cert.tokenHash !== member.tokenHash || paths.has(cert.memberKey) || !verifiedPath([cert], cert.publicKey, state.room, state.ownerTokenHash) || cert.memberId === state.room.ownerId && cert.publicKey !== root) return false;
+        paths.set(cert.memberKey, cert.publicKey);
+      }
+      for (let key of paths.keys()) {
+        let depth = 0;
+        while (key && key !== root && depth++ < 32) key = paths.get(key);
+        if (!root || key !== root) return false;
+      }
+      return true;
+    }
+    module2.exports = { canonical, seal, valid, validRendezvous, createKey, memberKey, memberPublic, admissionPath, verifiedPath, validAdmissions };
   }
 });
 
@@ -3918,6 +3959,21 @@ var require_peer_store = __commonJS({
     var { randomUUID } = require("node:crypto");
     var succession2 = require_succession();
     var authority2 = require_room_authority();
+    var { decodeInvite: decodeInvite2 } = require_direct_invite();
+    function contactList(old, added, ownerContact) {
+      const byPin = /* @__PURE__ */ new Map();
+      for (const text of [...old, ...added, ...ownerContact ? [ownerContact] : []]) {
+        const { fingerprint } = decodeInvite2(text, { allowExpired: true });
+        byPin.set(fingerprint, text);
+      }
+      const list = [...byPin.values()];
+      if (ownerContact) {
+        const index = list.indexOf(ownerContact);
+        if (index >= 0) list.splice(index, 1);
+        list.unshift(ownerContact);
+      }
+      return list.slice(0, 40);
+    }
     function atomic(file, value) {
       fs2.mkdirSync(path2.dirname(file), { recursive: true, mode: 448 });
       const temp = file + "." + randomUUID() + ".tmp";
@@ -3978,22 +4034,59 @@ var require_peer_store = __commonJS({
         deletions: () => Object.values(data.deleted),
         get: (id) => data.rooms[id],
         deletion: (id) => data.deleted[id],
-        remember(state, proof, contacts = [], images = {}) {
+        certifyKnownMember(id, memberHash) {
+          const entry = data.rooms[id];
+          if (!entry || entry.selfId !== entry.state.room.ownerId || !data.ownerKeys[id]) return;
+          const member = entry.state.members.find((m) => m.tokenHash === memberHash);
+          if (!member?.publicKey || member.admission) return;
+          const cert = this.signOwner({ action: "admit", roomId: id, memberId: member.identity.id, memberKey: member.publicKey, tokenHash: member.tokenHash });
+          return this.admitPath(id, [cert]);
+        },
+        admitPath(id, path3) {
+          const entry = data.rooms[id], state = entry?.state;
+          if (!state || !authority2.verifiedPath(path3, state.authority?.publicKey, state.room, state.ownerTokenHash)) throw Error("Admiss\xE3o n\xE3o autorizada.");
+          const members = state.members.slice();
+          let changed = false;
+          for (const cert of path3) {
+            const index = members.findIndex((m) => m.tokenHash === cert.tokenHash || m.identity.id === cert.memberId || m.publicKey === cert.memberKey);
+            if (index >= 0) {
+              const member = members[index];
+              if (member.identity.id !== cert.memberId || member.tokenHash !== cert.tokenHash || member.publicKey !== cert.memberKey) throw Error("A identidade admitida mudou.");
+              if (!member.admission) {
+                members[index] = { ...member, admission: cert };
+                changed = true;
+              }
+            } else {
+              if (members.length >= 32) throw Error("Limite de participantes atingido.");
+              members.push({ identity: { id: cert.memberId, name: "Participante", initials: "P", color: "gold" }, connectionId: cert.memberId, media: {}, tokenHash: cert.tokenHash, publicKey: cert.memberKey, admission: cert });
+              changed = true;
+            }
+          }
+          if (changed) {
+            const next = { ...state, members };
+            next.stateId = succession2.stateId(next);
+            this.remember(next, entry.proof);
+          }
+          return data.rooms[id];
+        },
+        remember(state, proof, contacts = [], images = {}, sourceContact) {
           const self = succession2.checkState(state, proof, { durable: true }), id = state.roomId, old = data.rooms[id];
           if (old && self.identity.id !== old.selfId) throw Error("A identidade local da sala mudou.");
           if (!old && Object.keys(data.rooms).length >= 32) throw Error("Limite de 32 salas salvas atingido.");
           if (data.deleted[id]) return false;
           if (old && (old.state.room.ownerId !== state.room.ownerId || old.state.ownerTokenHash !== state.ownerTokenHash)) throw Error("A autoridade da sala mudou.");
           if (state.authority && !authority2.valid(state.authority, state.authority.publicKey)) throw Error("Assinatura da sala inv\xE1lida.");
+          if (!authority2.validAdmissions(state)) throw Error("Certificado de admiss\xE3o inv\xE1lido.");
           if (state.authority && authority2.canonical(state.authority.room) !== authority2.canonical(state.room)) throw Error("Os dados da sala n\xE3o correspondem \xE0 assinatura.");
           if (old?.state.authority && (state.authority?.publicKey !== old.state.authority.publicKey || !authority2.valid(state.authority, old.state.authority.publicKey))) throw Error("A autoridade da sala mudou.");
           if (old && state.room.updatedAt < old.state.room.updatedAt) return false;
           if (old && state.room.updatedAt === old.state.room.updatedAt && (state.term < old.state.term || state.term === old.state.term && state.revision < old.state.revision)) return false;
-          const all = [.../* @__PURE__ */ new Set([...old?.contacts ?? [], ...contacts, ...state.candidates.map((c) => c.invitation)])].slice(-40);
+          const ownerContact = (sourceContact && state.coordinatorId === state.room.ownerId ? sourceContact : void 0) ?? old?.ownerContact;
+          const all = contactList(old?.contacts ?? [], [...contacts, ...state.candidates.map((c) => c.invitation)], ownerContact);
           const filter = (ids, values) => Object.fromEntries([...new Set(ids.filter(Boolean))].filter((id2) => values[id2] !== void 0).map((id2) => [id2, values[id2]]));
           const assets = filter([state.room.visual?.imageId, state.room.visual?.bannerId], { ...old?.assets, ...images.assets });
           const avatars = filter(state.members.map((m) => m.identity.avatarId), { ...old?.avatars, ...images.avatars });
-          const entry = structuredClone({ state, proof, selfId: self.identity.id, contacts: all, assets, avatars });
+          const entry = structuredClone({ state, proof, selfId: self.identity.id, ownerContact, contacts: all, assets, avatars });
           commit({ ...data, rooms: { ...data.rooms, [id]: entry } });
           return true;
         },
@@ -4011,7 +4104,7 @@ var require_peer_store = __commonJS({
         updateContacts(id, contacts) {
           const entry = data.rooms[id];
           if (entry) {
-            const next = [.../* @__PURE__ */ new Set([...entry.contacts, ...contacts])].slice(-40);
+            const next = contactList(entry.contacts, contacts, entry.ownerContact);
             if (JSON.stringify(next) !== JSON.stringify(entry.contacts)) commit({ ...data, rooms: { ...data.rooms, [id]: { ...entry, contacts: next } } });
           }
         }
@@ -4041,7 +4134,7 @@ var require_server = __commonJS({
     var maxConnections = 32;
     var maxRooms = 32;
     var maxSessions = 128;
-    var maxPayload2 = 128 * 1024;
+    var maxPayload2 = 2 * 1024 * 1024;
     var maxBufferedBytes = 2 * 1024 * 1024;
     var authTimeout = 6e3;
     var heartbeatInterval = 15e3;
@@ -4101,7 +4194,7 @@ var require_server = __commonJS({
         result.icon = value.icon;
       }
       for (const key of ["image", "banner"]) if (value[key] !== void 0) {
-        const data = value[key], max = key === "image" ? 32 * 1024 : 56 * 1024;
+        const data = value[key], max = key === "image" ? 32 * 1024 : 384 * 1024;
         if (data === null) {
           result[key] = null;
           continue;
@@ -4116,6 +4209,11 @@ var require_server = __commonJS({
       for (const key of ["imageId", "bannerId"]) if (value[key] !== void 0) {
         requireValue(typeof value[key] === "string" && /^[a-f0-9]{64}$/.test(value[key]), "INVALID_VISUAL", "A refer\xEAncia da imagem \xE9 inv\xE1lida.");
         result[key] = value[key];
+      }
+      if (value.bannerFraming !== void 0) {
+        const f = value.bannerFraming;
+        requireValue(record(f) && Object.keys(f).length === 3 && ["x", "y", "zoom"].every((key) => Number.isFinite(f[key])) && f.x >= 0 && f.x <= 1 && f.y >= 0 && f.y <= 1 && f.zoom >= 1 && f.zoom <= 4, "INVALID_VISUAL", "O enquadramento do banner \xE9 inv\xE1lido.");
+        result.bannerFraming = { x: f.x, y: f.y, zoom: f.zoom };
       }
       return result;
     }
@@ -4207,7 +4305,7 @@ var require_server = __commonJS({
         return true;
       };
     }
-    function createPilotServer2({ accessKey, iceServers = defaultIceServers, host = "127.0.0.1", port = 1471, storagePath, directMode = false, replica, onCheckpoint, onDeleted, signOwner } = {}) {
+    function createPilotServer2({ accessKey, iceServers = defaultIceServers, host = "127.0.0.1", port = 1471, storagePath, directMode = false, persistentHost = false, replica, beforeMembership, canAdmitRoom, onCheckpoint, onDeleted, signOwner } = {}) {
       if (!validText(accessKey, 256) || !accessKey.trim()) throw new Error("Configure uma chave de acesso para o piloto.");
       if (!["127.0.0.1", "localhost", "::1"].includes(host) || !Number.isInteger(port) || port < 0 || port > 65535) {
         throw new Error("Configure um endere\xE7o de loopback e uma porta v\xE1lidos.");
@@ -4403,6 +4501,7 @@ Content-Length: 0\r
         for (const id of avatars.keys()) if (!retained.has(id)) avatars.delete(id);
       }
       function markViewers(room, changed) {
+        room.idleDelivery = void 0;
         for (const session of sessions.values()) {
           if (session.knownRooms.has(room.fields.id)) changed.add(session);
         }
@@ -4417,7 +4516,9 @@ Content-Length: 0\r
         if (!grant || grant.expiresAt <= Date.now()) return;
         const coordinatorId = room.coordinatorId ?? room.fields.ownerId;
         const entries = [...room.members];
-        if (!entries.some((m) => m.identity.id === coordinatorId) && !replica?.durable) return;
+        const ownerSession = [...sessions.values()].find((s) => !s.grant && s.socket?.readyState === WebSocket2.OPEN && s.identity.id === room.fields.ownerId && s.knownRooms.has(roomId));
+        const idleOwner = ownerSession && !room.members.has(ownerSession);
+        if (!entries.some((m) => m.identity.id === coordinatorId) && !idleOwner && !replica?.durable && !(persistentHost && [...room.knownMembers?.values() ?? []].some((m) => m.identity.id === coordinatorId))) return;
         const present = entries.map((m) => ({
           identity: { ...m.identity },
           connectionId: m.connectionId,
@@ -4426,11 +4527,36 @@ Content-Length: 0\r
           publicKey: m.publicKey ?? (m.ghost ? void 0 : authority2.memberPublic(roomProof(m, roomId)))
         }));
         room.knownMembers ??= /* @__PURE__ */ new Map();
+        if (idleOwner) {
+          const tokenHash = succession2.hash(roomProof(ownerSession, roomId));
+          room.knownMembers.set(tokenHash, {
+            identity: { ...ownerSession.identity },
+            connectionId: ownerSession.connectionId,
+            media: {},
+            tokenHash,
+            publicKey: authority2.memberPublic(roomProof(ownerSession, roomId))
+          });
+        }
         for (const member of present) room.knownMembers.set(member.tokenHash, member);
         const members = [...room.knownMembers.values()].map((m) => present.find((p) => p.tokenHash === m.tokenHash) ?? { ...m, media: {} });
         const ownerTokenHash = room.ownerTokenHash ?? members.find((m) => m.identity.id === room.fields.ownerId)?.tokenHash;
         if (!ownerTokenHash) return;
-        if (!room.authority && signOwner && entries.some((m) => m.identity.id === room.fields.ownerId && !m.grant && !m.ghost)) room.authority = signOwner({ action: "room", room: room.fields }, true);
+        if (!room.authority && signOwner && ownerSession) room.authority = signOwner({ action: "room", room: room.fields }, true);
+        room.admissions ??= /* @__PURE__ */ new Map();
+        for (const member of members) {
+          if (!member.publicKey || !room.authority) continue;
+          const existing = room.admissions.get(member.tokenHash);
+          if (existing) {
+            member.admission = existing;
+            continue;
+          }
+          const value = { action: "admit", roomId, memberId: member.identity.id, tokenHash: member.tokenHash, memberKey: member.publicKey };
+          const cert = signOwner ? signOwner(value) : replica?.signAdmission?.(value);
+          if (cert) {
+            room.admissions.set(member.tokenHash, cert);
+            member.admission = cert;
+          }
+        }
         const data = {
           v: 1,
           roomId,
@@ -4466,11 +4592,17 @@ Content-Length: 0\r
             if (directMode) for (const id of session.knownRooms) {
               const room = rooms.get(id);
               if (!room || !room.members.has(session) && room.fields.ownerId !== session.identity.id) continue;
+              const idle = !room.members.size && !session.grant && !room.delegated;
+              const grant = idle ? issueGrant(id, room.fields.code) : void 0;
+              const profile = idle ? JSON.stringify(session.identity) : void 0;
+              const last = room.idleDelivery;
+              if (idle && last?.connectionId === session.connectionId && last.profile === profile && last.grant === grant && last.fields === room.fields) continue;
               if (!checkpoints.has(id)) checkpoints.set(id, roomCheckpoint(room));
               const data = checkpoints.get(id);
               if (data) {
                 onCheckpoint?.(data, roomProof(session, id), Object.fromEntries(roomAssets), Object.fromEntries(avatars), !session.grant);
                 send2(session.socket, { event: "succession", data, proof: roomProof(session, id) });
+                if (idle) room.idleDelivery = { connectionId: session.connectionId, profile, grant, fields: room.fields };
               }
             }
           }
@@ -4501,12 +4633,16 @@ Content-Length: 0\r
         if (!room.members.size) room.emptySince = Date.now();
         markViewers(room, changed);
       }
+      function checkCoordinator(room) {
+        requireValue(!canAdmitRoom || canAdmitRoom(room.fields.id), "COORDINATOR_PENDING", "Aguarde a confirma\xE7\xE3o de quem hospeda esta sala.");
+      }
       function join(session, room, changed) {
         if (session.joinedRooms.has(room.fields.id)) {
           session.activeRoomId = room.fields.id;
           changed.add(session);
           return;
         }
+        checkCoordinator(room);
         requireValue(room.members.size < room.fields.capacity, "ROOM_FULL", "A sala est\xE1 cheia.");
         if (directMode && room.knownMembers?.size >= 32) requireValue(room.knownMembers.has(succession2.hash(roomProof(session, room.fields.id))), "ROOM_FULL", "A sala atingiu o limite de participantes autorizados.");
         room.members.add(session);
@@ -4662,7 +4798,7 @@ Content-Length: 0\r
         }
         collectAvatars();
       }
-      function applyRequest(session, op, data, changed) {
+      function applyRequest(session, op, data, changed, invited) {
         if (session.grant && ["invite", "create", "update", "remove"].includes(op)) {
           const room = rooms.get(session.grant.roomId);
           const isOwner = room?.fields.ownerId === session.identity.id;
@@ -4705,13 +4841,16 @@ Content-Length: 0\r
             persistRoom(session, fields);
             rooms.set(fields.id, room);
             roomsByCode.set(fields.code, room);
-            join(session, room, changed);
+            if (data.join === false) {
+              session.knownRooms.add(fields.id);
+              changed.add(session);
+            } else join(session, room, changed);
             if (directMode) issueGrant(fields.id, fields.code);
             return roomRecord(room);
           }
           case "lookup":
           case "join": {
-            const room = invitedRoom(session, data.code);
+            const room = invited ?? invitedRoom(session, data.code);
             if (!session.knownRooms.has(room.fields.id)) {
               if (op === "join") requireValue(room.members.size < room.fields.capacity, "ROOM_FULL", "A sala est\xE1 cheia.");
               persistRoom(session, room.fields);
@@ -4726,7 +4865,7 @@ Content-Length: 0\r
           case "leave": {
             requireValue(data.roomId === void 0 || session.joinedRooms.has(data.roomId), "NOT_ALLOWED", "Entre nesta sala primeiro.");
             const roomId = data.roomId ?? session.activeRoomId;
-            delegateIfReady(session, roomId);
+            if (!persistentHost) delegateIfReady(session, roomId);
             leave(session, changed, roomId);
             return null;
           }
@@ -4846,7 +4985,7 @@ Content-Length: 0\r
         const { state, peerId, assets, avatarAssets } = replica;
         const { ownerId, id, code, createdAt, updatedAt } = state.room;
         const fields = { ...roomInput2(state.room), ownerId, id, code, createdAt, updatedAt };
-        const room = { fields, members: /* @__PURE__ */ new Set(), emptySince: null, ownerTokenHash: state.ownerTokenHash, coordinatorId: peerId, term: state.term + 1, authority: state.authority, knownMembers: new Map(state.members.map((m) => [m.tokenHash, m])) };
+        const room = { fields, members: /* @__PURE__ */ new Set(), emptySince: null, ownerTokenHash: state.ownerTokenHash, coordinatorId: peerId, term: state.term + 1, authority: state.authority, knownMembers: new Map(state.members.map((m) => [m.tokenHash, m])), admissions: new Map(state.members.filter((m) => m.admission).map((m) => [m.tokenHash, m.admission])) };
         rooms.set(id, room);
         roomsByCode.set(code, room);
         grants.set(id, state.grant);
@@ -4897,14 +5036,31 @@ Content-Length: 0\r
           clearTimeout(deadline);
           if (session?.socket !== socket) return;
           const changed = /* @__PURE__ */ new Set();
-          for (const id of session.joinedRooms) delegateIfReady(session, id);
+          if (!persistentHost) for (const id of session.joinedRooms) delegateIfReady(session, id);
           detach(session, changed);
           if (changed.size) {
             revision++;
             broadcast(changed);
           }
         });
-        socket.on("message", (raw, isBinary) => {
+        async function reconcileMembership(room) {
+          try {
+            await beforeMembership(room.fields.id);
+          } catch {
+            throw new PilotError("NOT_FOUND", "Esta sala n\xE3o est\xE1 mais dispon\xEDvel.");
+          }
+        }
+        function checkMembership(room, grant) {
+          requireValue(
+            !closing && socket.readyState === WebSocket2.OPEN && rooms.get(room.fields.id) === room,
+            "NOT_FOUND",
+            "Esta sala n\xE3o est\xE1 mais dispon\xEDvel."
+          );
+          requireValue(!grant || validGrant(grant), "UNAUTHORIZED", "Convite encerrado.");
+          checkMoved(room);
+          checkCoordinator(room);
+        }
+        async function receive(raw, isBinary) {
           if (session && session.socket !== socket || socket.readyState !== WebSocket2.OPEN) return;
           let id = null;
           let op;
@@ -4926,6 +5082,25 @@ Content-Length: 0\r
             let forward;
             if (op === "hello") {
               requireValue(!session, "INVALID_REQUEST", "Esta conex\xE3o j\xE1 foi autenticada.");
+              const grant = socket.directGrant;
+              if (beforeMembership && grant && succession2.token(data.resumeToken) && validGrant(grant) && validText(data.key, 256) && timingSafeEqual2(digest(grant.token), digest(data.key))) {
+                const prior = sessions.get(data.resumeToken);
+                const priorSocket = prior?.socket;
+                const room = rooms.get(grant.roomId);
+                const tokenHash = succession2.hash(data.resumeToken);
+                const claim = replica?.claims.get(tokenHash) ?? room?.knownMembers?.get(tokenHash);
+                const restoresGhost = claim && [...room?.members ?? []].some((member) => member.ghost && (member.identity.id === claim.identity.id || member.identity.id === prior?.identity.id));
+                const rejoinedRooms = priorSocket ? prior.joinedRooms : prior?.lastRoomIds;
+                if (room && (restoresGhost || data.rejoin === true && rejoinedRooms?.has(grant.roomId))) {
+                  await reconcileMembership(room);
+                  checkMembership(room, grant);
+                  requireValue(
+                    sessions.get(data.resumeToken) === prior && prior?.socket === priorSocket,
+                    "UNAUTHORIZED",
+                    "Esta sess\xE3o foi retomada em outra conex\xE3o."
+                  );
+                }
+              }
               session = authenticate(socket, data, changed);
               clearTimeout(deadline);
               revision++;
@@ -4933,8 +5108,22 @@ Content-Length: 0\r
             } else {
               requireValue(session, "UNAUTHORIZED", "Conecte-se com a chave de acesso do piloto.");
               requireValue(!session.grant || validGrant(session.grant), "UNAUTHORIZED", "Convite encerrado.");
+              let invited;
+              if (beforeMembership && op === "join") {
+                invited = invitedRoom(session, data.code);
+                if (!session.joinedRooms.has(invited.fields.id)) {
+                  const grant = session.grant;
+                  await reconcileMembership(invited);
+                  checkMembership(invited, grant);
+                  requireValue(
+                    session.socket === socket && sessions.get(session.token) === session && session.grant === grant,
+                    "UNAUTHORIZED",
+                    "Esta sess\xE3o foi retomada em outra conex\xE3o."
+                  );
+                }
+              }
               if (op === "signal") forward = prepareSignal(session, data);
-              else result = applyRequest(session, op, data, changed);
+              else result = applyRequest(session, op, data, changed, invited);
               if (changed.size) revision++;
             }
             sendAvatars(session);
@@ -4950,6 +5139,20 @@ Content-Length: 0\r
             if (pilotError.code === "RATE_LIMITED" && id === null) socket.close(1008, "Limite de mensagens");
             if (pilotError.code === "UNAUTHORIZED" && op === "hello") socket.close(1008, "Acesso recusado");
           }
+        }
+        let tail = Promise.resolve(), pendingFrames = 0, pendingBytes = 0;
+        socket.on("message", (raw, isBinary) => {
+          if (socket.readyState !== WebSocket2.OPEN) return;
+          if (pendingFrames >= 256 || pendingBytes + raw.length > maxBufferedBytes) {
+            socket.close(1008, "Limite de mensagens");
+            return;
+          }
+          pendingFrames++;
+          pendingBytes += raw.length;
+          tail = tail.then(() => receive(raw, isBinary)).catch(() => socket.terminate()).finally(() => {
+            pendingFrames--;
+            pendingBytes -= raw.length;
+          });
         });
       });
       let heartbeat;
@@ -4968,7 +5171,7 @@ Content-Length: 0\r
         collectAvatars();
         const changed = /* @__PURE__ */ new Set();
         for (const room of rooms.values()) {
-          if (!storagePath && !replica?.durable && room.emptySince !== null && now - room.emptySince >= retention) removeRoom(room, changed);
+          if (!persistentHost && !storagePath && !replica?.durable && room.emptySince !== null && now - room.emptySince >= retention) removeRoom(room, changed);
         }
         if (changed.size) {
           revision++;
@@ -5020,9 +5223,20 @@ Content-Length: 0\r
           return { resumeToken: chosen.proof, roomCount: fields.length };
         },
         hasRoom: (id) => rooms.has(id),
+        adoptAdmissions(state) {
+          const room = rooms.get(state.roomId);
+          if (!room) return;
+          room.knownMembers ??= /* @__PURE__ */ new Map();
+          room.admissions ??= /* @__PURE__ */ new Map();
+          for (const m of state.members) if (m.admission) {
+            if (!room.knownMembers.has(m.tokenHash)) room.knownMembers.set(m.tokenHash, m);
+            room.admissions.set(m.tokenHash, m.admission);
+          }
+        },
+        activeMembers: (id) => [...rooms.get(id)?.members ?? []].filter((member) => member.socket?.readyState === WebSocket2.OPEN).length,
         isServing: (id) => {
           const room = rooms.get(id);
-          return !!room && !room.delegated && room.members.size > 0;
+          return !!room && !room.delegated && (persistentHost || room.members.size > 0);
         },
         adoptRoomState(state, images) {
           const room = rooms.get(state.roomId);
@@ -5036,9 +5250,12 @@ Content-Length: 0\r
           revision++;
           broadcast(changed);
         },
-        restoreRoomState(state) {
+        restoreRoomState(state, supplied) {
           const room = rooms.get(state.roomId);
           if (room && room.fields.ownerId === state.room.ownerId && room.fields.code === state.room.code) {
+            const images = replicaAssets(state, supplied?.assets, supplied?.avatars);
+            for (const [id, data] of Object.entries(images.assets)) roomAssets.set(id, data);
+            for (const [id, data] of Object.entries(images.avatars)) avatars.set(id, data);
             room.fields = state.room;
             room.authority = state.authority;
             room.term = state.term + 1;
@@ -5192,6 +5409,71 @@ var require_direct_identity = __commonJS({
       }
     }
     module2.exports = { createIdentity, loadIdentity: loadIdentity2 };
+  }
+});
+
+// pilot/room-image-sources.cjs
+var require_room_image_sources = __commonJS({
+  "pilot/room-image-sources.cjs"(exports2, module2) {
+    "use strict";
+    var fs2 = require("node:fs");
+    var path2 = require("node:path");
+    var { createHash: createHash2 } = require("node:crypto");
+    var { atomic } = require_peer_store();
+    var maxSource = 512 * 1024;
+    var maxCrop = 77e3;
+    var maxRecords = 64;
+    var maxBytes = 12 * 1024 * 1024;
+    var invalid = () => new Error("Imagem ou enquadramento inv\xE1lido.");
+    function validImage(value, limit) {
+      if (typeof value !== "string" || value.length > limit) return false;
+      const match = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+      if (!match || match[2].length % 4 !== 0) return false;
+      const bytes = Buffer.from(match[2], "base64");
+      if (bytes.toString("base64") !== match[2]) return false;
+      if (match[1] === "jpeg") return bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+      if (match[1] === "png") return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+      return bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP";
+    }
+    function validFraming(value) {
+      return !!value && typeof value === "object" && ["x", "y", "zoom"].every((key) => typeof value[key] === "number" && Number.isFinite(value[key])) && value.x >= 0 && value.x <= 1 && value.y >= 0 && value.y <= 1 && value.zoom >= 1 && value.zoom <= 4;
+    }
+    var hash = (crop) => createHash2("sha256").update(crop).digest("hex");
+    var imageSource = (record) => ({ source: record.source, framing: { x: record.framing.x, y: record.framing.y, zoom: record.framing.zoom } });
+    function createRoomImageSourceStore2(profile) {
+      const file = path2.join(profile, "room-image-sources-v1.json");
+      let records = [], loadError;
+      try {
+        if (fs2.statSync(file).size > maxBytes) throw invalid();
+        const saved = JSON.parse(fs2.readFileSync(file, "utf8"));
+        if (saved?.version !== 1 || !Array.isArray(saved.records) || saved.records.length > maxRecords) throw invalid();
+        const seen = /* @__PURE__ */ new Set();
+        for (const record of saved.records) {
+          if (!record || typeof record.hash !== "string" || !/^[a-f0-9]{64}$/.test(record.hash) || seen.has(record.hash) || !validImage(record.source, maxSource) || !validFraming(record.framing)) throw invalid();
+          seen.add(record.hash);
+        }
+        records = saved.records.map((record) => ({ hash: record.hash, ...imageSource(record) }));
+      } catch (error) {
+        if (error.code !== "ENOENT") loadError = new Error("O cache local de imagens est\xE1 inv\xE1lido ou indispon\xEDvel. O arquivo foi preservado.", { cause: error });
+      }
+      return {
+        read(crop) {
+          if (loadError || !validImage(crop, maxCrop)) return null;
+          const key = hash(crop), record = records.find((record2) => record2.hash === key);
+          return record ? imageSource(record) : null;
+        },
+        save(input) {
+          if (loadError) throw loadError;
+          if (!input || !validImage(input.crop, maxCrop) || !validImage(input.source, maxSource) || !validFraming(input.framing)) throw invalid();
+          const key = hash(input.crop), next = records.filter((record) => record.hash !== key);
+          next.push({ hash: key, ...imageSource(input) });
+          while (next.length > maxRecords || Buffer.byteLength(JSON.stringify({ version: 1, records: next })) > maxBytes) next.shift();
+          atomic(file, { version: 1, records: next });
+          records = next;
+        }
+      };
+    }
+    module2.exports = { createRoomImageSourceStore: createRoomImageSourceStore2 };
   }
 });
 
@@ -5413,8 +5695,12 @@ var { encodeInvite, decodeInvite, getEndpoints, parseAddress } = require_direct_
 var succession = require_succession();
 var authority = require_room_authority();
 var { createPeerStore } = require_peer_store();
+var { createRoomImageSourceStore } = require_room_image_sources();
 var { createPeerTunnel } = require_peer_tunnel();
-var maxPayload = 128 * 1024;
+var maxPayload = 2 * 1024 * 1024;
+var preflightMs = 2500;
+var offerQueryMs = 8e3;
+var contactsPerBatch = 4;
 var headers = { maxHeaderSize: 8192, requestTimeout: 6e3, headersTimeout: 6e3, connectionsCheckingInterval: 1500 };
 var unavailable = () => new Error("N\xE3o foi poss\xEDvel alcan\xE7ar a sala. Confira se o anfitri\xE3o est\xE1 com o OLeaf aberto e se o endere\xE7o e a porta s\xE3o acess\xEDveis.");
 function listen(server, host, port) {
@@ -5455,8 +5741,12 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     if (error.code !== "EEXIST") throw error;
   }
   const store = createPeerStore(profilePath);
+  const imageSources = createRoomImageSourceStore(profilePath);
   const pilot = createPilotServer({
     directMode: true,
+    persistentHost: true,
+    beforeMembership: preflight,
+    canAdmitRoom: (id) => !pendingPrimaryClaims.has(id),
     accessKey: identity.accessKey,
     port: 0,
     storagePath: path.join(profilePath, "direct-rooms-v1.json"),
@@ -5466,8 +5756,12 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     signOwner: (value, create) => store.signOwner(value, create),
     onDeleted: (record) => acceptDeletion(record, true)
   });
-  for (const entry of store.entries()) pilot.restoreRoomState(entry.state);
+  for (const entry of store.entries()) {
+    const updated = store.certifyKnownMember(entry.state.roomId, succession.hash(entry.proof));
+    pilot.restoreRoomState((updated ?? entry).state, updated ?? entry);
+  }
   for (const tomb of store.deletions()) pilot.forgetRoom(tomb.record.roomId);
+  const pendingPrimaryClaims = new Set(store.entries().filter(({ state }) => pilot.hasRoom(state.roomId) && state.members.some((member) => member.identity.id !== state.room.ownerId)).map(({ state }) => state.roomId));
   const local = await pilot.start();
   const sockets = /* @__PURE__ */ new Set(), servers = /* @__PURE__ */ new Set(), routes = /* @__PURE__ */ new Map();
   const standbys = /* @__PURE__ */ new Map(), replicas = /* @__PURE__ */ new Map();
@@ -5476,32 +5770,71 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
   let syncCursor = 0;
   const contactCursors = /* @__PURE__ */ new Map();
   const resumes = /* @__PURE__ */ new Map();
+  const preflights = /* @__PURE__ */ new Map(), upstreams = /* @__PURE__ */ new Map();
+  const legacyEligibility = /* @__PURE__ */ new Map();
   const seenRequests = /* @__PURE__ */ new Map();
   const virtualServers = /* @__PURE__ */ new Map();
   const tunnel = createPeerTunnel({ accept: acceptPeerStream });
-  function servingForCode(code) {
-    const saved = store.entries().find((entry) => entry.state.room.code === code);
-    if (!saved || store.deletion(saved.state.roomId)) return;
-    const source = replicas.get(saved.state.roomId)?.pilot ?? pilot;
-    if (!source.hasRoom(saved.state.roomId)) return;
-    return { saved, source };
+  function forCode(code) {
+    return store.entries().find((entry) => entry.state.room.code === code);
   }
-  function upgradePeer(req, socket, head, scope) {
+  function admissionFor(entry) {
+    return authority.admissionPath(entry.state, authority.memberPublic(entry.proof));
+  }
+  function replicaSigner(entry) {
+    const memberKey = authority.memberKey(entry.proof);
+    const original = new Set(entry.state.members.map((m) => m.tokenHash));
+    return (value) => {
+      if (original.has(value.tokenHash) || value.memberId === entry.state.room.ownerId) return;
+      const current = store.get(entry.state.roomId);
+      if (current && authority.verifiedPath(admissionFor(current), current.state.authority?.publicKey, current.state.room, current.state.ownerTokenHash)) return authority.seal(value, memberKey);
+    };
+  }
+  async function offer(entry, source, nonce) {
+    const { roomId, room } = entry.state, grant = source.roomGrant(roomId, room.code);
+    if (!grant) throw unavailable();
+    const bound = await ensureTLSListener();
+    const invitation = encodeInvite({ v: 1, fingerprint: identity.fingerprint, endpoints: getEndpoints({ ...bound, advertisedHosts }), ...grant });
+    const coordinator = authority.seal({ action: "rendezvous", nonce, roomId, code: room.code, fingerprint: identity.fingerprint, at: Date.now() }, authority.memberKey(entry.proof));
+    return { invitation, authority: entry.state.authority, coordinator, admission: admissionFor(entry) };
+  }
+  async function upgradePeer(req, socket, head, scope) {
     const fields = req.headers, roomId = fields["x-oleaf-room"];
     if (scope && roomId !== scope) {
       socket.destroy();
       return;
     }
-    const cached = store.get(roomId), proof = fields["x-oleaf-membership"];
+    const existingProof = fields["x-oleaf-existing-membership"];
+    const cached = store.get(roomId), proof = existingProof ?? fields["x-oleaf-membership"];
     const authorized = cached && succession.token(proof) && cached.state.members.some((m) => m.tokenHash === succession.hash(proof));
-    const server = replicas.get(roomId)?.pilot ?? (pilot.hasRoom(roomId) ? pilot : authorized ? startReplica(cached) : pilot);
-    server.upgradeGuest(req, socket, head, { roomId, code: fields["x-oleaf-code"], token: fields["x-oleaf-grant"], expiresAt: Number(fields["x-oleaf-expiry"]), membershipProof: proof });
+    let server = replicas.get(roomId)?.pilot ?? pilot;
+    const credentials = { roomId, code: fields["x-oleaf-code"], token: fields["x-oleaf-grant"], expiresAt: Number(fields["x-oleaf-expiry"]), membershipProof: proof };
+    if (cached && (authorized || server.validGrant(credentials))) {
+      try {
+        const { available } = await preflight(roomId);
+        if (socket.destroyed || !store.get(roomId)) throw unavailable();
+        server = replicas.get(roomId)?.pilot ?? pilot;
+        if (!server.isServing(roomId) && authorized) {
+          if (existingProof !== void 0) throw unavailable();
+          if (available.some((peer) => peer.serving) || await liveUpstream(roomId)) throw unavailable();
+          server = startReplica(store.get(roomId));
+        }
+      } catch {
+        socket.destroy();
+        return;
+      }
+    }
+    if (needsPublicClaim(roomId, server) || existingProof !== void 0 && (!server.isServing(roomId) || !store.get(roomId))) {
+      socket.destroy();
+      return;
+    }
+    server.upgradeGuest(req, socket, head, credentials);
   }
   function acceptPeerStream(meta, socket) {
     if (stopped) return false;
-    const room = meta.kind === "room" ? servingForCode(meta.code) : void 0;
+    const room = meta.kind === "room" ? forCode(meta.code) : void 0;
     if (meta.kind === "room" && !room) return false;
-    const scope = room?.saved.state.roomId, key = scope ?? "identity";
+    const scope = room?.state.roomId, key = scope ?? "identity";
     let server = virtualServers.get(key);
     if (!server) {
       server = https.createServer({ ...headers, key: identity.key, cert: identity.cert, minVersion: "TLSv1.2", handshakeTimeout: 4e3 }, (req, res) => {
@@ -5509,8 +5842,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
           peerState(req, res);
           return;
         }
-        const current = servingForCode(meta.code);
-        if (req.method !== "GET" || req.url !== "/invite" || !current || current.saved.state.roomId !== scope) {
+        if (req.method !== "GET" || req.url !== "/invite" || forCode(meta.code)?.state.roomId !== scope) {
           res.writeHead(404, { Connection: "close" }).end();
           return;
         }
@@ -5518,12 +5850,8 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
           try {
             const nonce = req.headers["x-oleaf-nonce"];
             if (typeof nonce !== "string" || !/^[a-f0-9]{32}$/.test(nonce)) throw Error();
-            const grant = current.source.roomGrant(scope, meta.code);
-            if (!grant) throw Error();
-            const bound = await ensureTLSListener();
-            const invitation = encodeInvite({ v: 1, fingerprint: identity.fingerprint, endpoints: getEndpoints({ ...bound, advertisedHosts }), ...grant });
-            const coordinator = authority.seal({ action: "rendezvous", nonce, roomId: scope, code: meta.code, fingerprint: identity.fingerprint, at: Date.now() }, authority.memberKey(current.saved.proof));
-            const body = JSON.stringify({ invitation, authority: current.saved.state.authority, coordinator });
+            const result = await rendezvousOffer(scope, nonce);
+            const body = JSON.stringify(result);
             res.writeHead(200, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body), Connection: "close" }).end(body);
           } catch {
             res.writeHead(403, { Connection: "close" }).end();
@@ -5532,7 +5860,9 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       });
       server.on("tlsClientError", () => {
       });
-      server.on("upgrade", (req, stream, head) => upgradePeer(req, stream, head, scope));
+      server.on("upgrade", (req, stream, head) => {
+        void upgradePeer(req, stream, head, scope).catch(() => stream.destroy());
+      });
       virtualServers.set(key, server);
     }
     track(socket);
@@ -5541,6 +5871,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
   }
   function acceptDeletion(record, origin = false) {
     if (!store.remove(record)) return;
+    legacyEligibility.delete(record.roomId);
     virtualServers.get(record.roomId)?.close();
     virtualServers.delete(record.roomId);
     if (origin) return;
@@ -5557,7 +5888,9 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     const hosted = createPilotServer({
       accessKey: randomBytes(32).toString("base64url"),
       directMode: true,
-      replica: { state: entry.state, peerId: entry.selfId, assets: entry.assets, avatarAssets: entry.avatars, durable: true },
+      persistentHost: true,
+      beforeMembership: preflight,
+      replica: { state: entry.state, peerId: entry.selfId, assets: entry.assets, avatarAssets: entry.avatars, durable: true, signAdmission: replicaSigner(entry) },
       onCheckpoint(state, _proof, assets, avatars) {
         store.remember(state, entry.proof, [], { assets, avatars });
       },
@@ -5579,7 +5912,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     let bytes = 0, chunks = [];
     req.on("data", (chunk) => {
       bytes += chunk.length;
-      if (bytes > 12 * 1024) req.destroy();
+      if (bytes > 24 * 1024) req.destroy();
       else chunks.push(chunk);
     });
     req.on("end", () => {
@@ -5587,15 +5920,44 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
         try {
           const request = JSON.parse(Buffer.concat(chunks)), { roomId, memberHash, deleted, nonce, at } = request;
           const entry = store.get(roomId), tomb = store.deletion(roomId), claim = entry?.state.members.find((m) => m.tokenHash === memberHash) ?? tomb?.claims.find((m) => m.tokenHash === memberHash);
-          if (!claim?.publicKey || request.target !== identity.fingerprint || typeof nonce !== "string" || nonce.length !== 32 || !Number.isSafeInteger(at) || Math.abs(Date.now() - at) > 3e4 || seenRequests.has(nonce) || !authority.valid(request, claim.publicKey)) throw Error();
+          const path2 = request.admission, leaf = Array.isArray(path2) ? path2.at(-1) : void 0;
+          const room = entry?.state.room ?? { id: roomId, ownerId: tomb?.record.ownerId };
+          const certified = leaf?.tokenHash === memberHash && authority.verifiedPath(path2, entry?.state.authority?.publicKey ?? tomb?.record.publicKey, room, entry?.state.ownerTokenHash);
+          const signer = certified ? leaf.memberKey : claim?.publicKey;
+          if (!signer || path2?.length && !certified || request.target !== identity.fingerprint || typeof nonce !== "string" || nonce.length !== 32 || !Number.isSafeInteger(at) || Math.abs(Date.now() - at) > 3e4 || seenRequests.has(nonce) || !authority.valid(request, signer)) throw Error();
           if (seenRequests.size > 256) seenRequests.delete(seenRequests.keys().next().value);
           seenRequests.set(nonce, at);
           if (deleted) {
             if (deleted.roomId !== roomId) throw Error();
             acceptDeletion(deleted);
           }
-          const current = store.get(roomId), gone = store.deletion(roomId);
-          const payload = gone ? { deleted: gone.record } : { invitation: await ownContact(current), term: current.state.term, state: current.state, assets: current.assets, avatars: current.avatars, serving: replicas.has(roomId) || pilot.isServing(roomId) };
+          if (certified && entry && !deleted && !claim?.admission) {
+            const updated = store.admitPath(roomId, path2);
+            (replicas.get(roomId)?.pilot ?? pilot).adoptAdmissions(updated.state);
+          }
+          if (entry && !deleted && claim && !claim.admission) {
+            const upgraded = store.certifyKnownMember(roomId, memberHash);
+            if (upgraded) pilot.adoptAdmissions(upgraded.state);
+          }
+          const wantsOffer = typeof request.offerNonce === "string" && /^[a-f0-9]{32}$/.test(request.offerNonce);
+          if (wantsOffer && store.get(roomId)) {
+            try {
+              await preflight(roomId);
+            } catch (error) {
+              if (!store.deletion(roomId)) throw error;
+            }
+          }
+          const current = store.get(roomId), gone = store.deletion(roomId), source = replicas.get(roomId)?.pilot ?? pilot;
+          const payload = gone ? { deleted: gone.record } : {
+            invitation: await ownContact(current),
+            term: current.state.term,
+            activeMembers: source.activeMembers(roomId),
+            serving: source.isServing(roomId),
+            needsPublicClaim: needsPublicClaim(roomId, source),
+            ...request.needAdmission ? { recipientAdmission: authority.admissionPath(current.state, signer) } : {},
+            ...request.view === "routes" ? {} : { state: current.state, assets: current.assets, avatars: current.avatars }
+          };
+          if (wantsOffer && payload.serving && !payload.needsPublicClaim) payload.offer = await offer(current, source, request.offerNonce);
           const text = JSON.stringify(payload);
           res.writeHead(200, { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(text), Connection: "close" }).end(text);
         } catch {
@@ -5627,18 +5989,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
         peerState
       ));
       server.on("upgrade", (req, socket, head) => {
-        const fields = req.headers;
-        const roomId = fields["x-oleaf-room"];
-        const cached = store.get(roomId), proof = fields["x-oleaf-membership"];
-        const authorized = cached && succession.token(proof) && cached.state.members.some((m) => m.tokenHash === succession.hash(proof));
-        const server2 = replicas.get(roomId)?.pilot ?? (pilot.hasRoom(roomId) ? pilot : authorized ? startReplica(cached) : pilot);
-        server2.upgradeGuest(req, socket, head, {
-          roomId: fields["x-oleaf-room"],
-          code: fields["x-oleaf-code"],
-          token: fields["x-oleaf-grant"],
-          expiresAt: Number(fields["x-oleaf-expiry"]),
-          membershipProof: fields["x-oleaf-membership"]
-        });
+        void upgradePeer(req, socket, head).catch(() => socket.destroy());
       });
       let listenHost = host ?? "::";
       let bound;
@@ -5665,6 +6016,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
   async function pin(endpoint, fingerprint, timeout, signal) {
     running();
     signal?.throwIfAborted();
+    const deadline = performance.now() + timeout;
     const stream = endpoint.peerId ? await tunnel.dial(endpoint.peerId, { v: 1, kind: "identity" }, timeout, signal) : void 0;
     const socket = tls.connect({ ...endpoint, ...stream ? { socket: stream } : {}, minVersion: "TLSv1.2", rejectUnauthorized: false });
     track(socket);
@@ -5673,7 +6025,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       signal.addEventListener("abort", abort, { once: true });
       socket.once("close", () => signal.removeEventListener("abort", abort));
     }
-    const timer = setTimeout(() => socket.destroy(unavailable()), timeout);
+    const timer = setTimeout(() => socket.destroy(unavailable()), Math.max(1, deadline - performance.now()));
     try {
       const secure = new Promise((resolve, reject) => {
         function cleanup() {
@@ -5711,7 +6063,7 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       clearTimeout(timer);
     }
   }
-  async function openRemote(invite, signal, membershipProof, internetOnly = false) {
+  async function openRemote(invite, signal, membershipProof, internetOnly = false, deadline = Infinity, existingOnly = false, preferred) {
     if (invite.fingerprint === identity.fingerprint && tlsListener) {
       const bound = await tlsListener;
       const host2 = bound.host === "::" ? "::1" : bound.host === "0.0.0.0" ? "127.0.0.1" : bound.host;
@@ -5720,7 +6072,11 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     const internet = tunnel.active && invite.fingerprint !== identity.fingerprint;
     const remotePeer = invite.fingerprint !== identity.fingerprint;
     const endpoints = [...internet ? [{ peerId: "oleaf-v1-node-" + invite.fingerprint }] : [], ...internetOnly && remotePeer ? [] : invite.endpoints];
-    const end = performance.now() + (internet ? 18e3 : 6500);
+    if (preferred) {
+      const i = endpoints.findIndex((e) => e.peerId === preferred.peerId && e.host === preferred.host && e.port === preferred.port);
+      if (i > 0) endpoints.unshift(endpoints.splice(i, 1)[0]);
+    }
+    const end = Math.min(deadline, performance.now() + (internet ? 18e3 : 6500));
     for (let i = 0; i < endpoints.length; i++) {
       running();
       signal?.throwIfAborted();
@@ -5733,12 +6089,13 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       try {
         secure = await pin(endpoint, invite.fingerprint, timeout, signal);
         signal?.throwIfAborted();
-        const handshakeTimeout = Math.ceil(attemptEnd - performance.now());
+        const now = performance.now();
+        const handshakeTimeout = Math.ceil(Math.min(end - now, Math.max(attemptEnd - now, preflightMs + 500)));
         if (handshakeTimeout < 1) throw unavailable();
         const address = endpoint.peerId ? "oleaf.invalid" : isIP(endpoint.host) === 6 ? "[" + endpoint.host + "]" : endpoint.host;
         remote = new WebSocket("wss://" + address + ":" + (endpoint.port ?? 443) + "/signal", {
           createConnection: () => secure,
-          headers: { ...guestHeaders(invite), ...membershipProof ? { "x-oleaf-membership": membershipProof } : {} },
+          headers: { ...guestHeaders(invite), ...membershipProof ? { [existingOnly ? "x-oleaf-existing-membership" : "x-oleaf-membership"]: membershipProof } : {} },
           handshakeTimeout,
           maxPayload,
           perMessageDeflate: false
@@ -5819,14 +6176,19 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
         }
         route.clients.add(client);
         const signal = AbortSignal.any([lifetime.signal, route.lifetime.signal]);
-        const remote = await openRemote(route.invite, signal, route.proof, route.internetOnly);
+        const probe = route.probe;
+        route.probe = void 0;
+        clearTimeout(route.probeTimer);
+        const remote = probe?.readyState === WebSocket.OPEN ? probe : await openRemote(route.invite, signal, route.proof, route.internetOnly, Infinity, route.existingOnly, route.preferred);
         if (client.readyState !== WebSocket.OPEN || signal.aborted) {
           remote.terminate();
           return;
         }
         upstream = remote;
+        upstreams.set(remote, route);
         let peerId, proofHash;
         upstream.once("close", (code, reason) => {
+          upstreams.delete(remote);
           if (code === 1008 && peerId) revokeCheckpoint(route, proofHash, reason.toString() === "Sala encerrada");
           if (client.readyState === WebSocket.OPEN && code === 1008) client.close(1008, "Convite encerrado");
           else client.terminate();
@@ -5843,7 +6205,8 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
             }
             if (peerId && msg.event === "succession") proofHash = observeCheckpoint(route, peerId, msg.data, msg.proof) ?? proofHash;
             if (peerId && msg.event === "succession" && msg.data?.members?.some((m) => m.identity.id === peerId && m.tokenHash === succession.hash(msg.proof))) {
-              store.remember(msg.data, msg.proof, [encodeInvite(route.invite, { allowExpired: true })]);
+              const sourceContact = encodeInvite(route.invite, { allowExpired: true });
+              store.remember(msg.data, msg.proof, [sourceContact], {}, sourceContact);
             }
             if (msg.event === "roomDeleted") acceptDeletion(msg.data);
           } catch {
@@ -5888,6 +6251,8 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
     if (!route) return;
     routes.delete(accessKey);
     route.lifetime.abort();
+    clearTimeout(route.probeTimer);
+    route.probe?.terminate();
     for (const client of route.clients) client.terminate();
     route.clients.clear();
   }
@@ -5903,24 +6268,33 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       });
     }
   }
-  async function queryPeer(text, entry, tomb, deadline = Date.now() + 4500) {
+  async function queryPeer(text, entry, tomb, deadline = Date.now() + 4500, offerNonce, internetOnly = false, view = "full", preferred) {
     const invite = decodeInvite(text, { allowExpired: true });
     if (invite.fingerprint === identity.fingerprint) return;
     if (invite.roomId !== (entry?.state.roomId ?? tomb?.record.roomId)) return;
-    const endpoints = tunnel.active ? [{ peerId: "oleaf-v1-node-" + invite.fingerprint }, ...invite.endpoints] : invite.endpoints;
-    for (const endpoint of endpoints) {
+    const endpoints = [...tunnel.active ? [{ peerId: "oleaf-v1-node-" + invite.fingerprint }] : [], ...internetOnly ? [] : invite.endpoints];
+    if (preferred) {
+      const index = endpoints.findIndex((e) => e.peerId === preferred.peerId && e.host === preferred.host && e.port === preferred.port);
+      if (index > 0) endpoints.unshift(endpoints.splice(index, 1)[0]);
+    }
+    for (const [index, endpoint] of endpoints.entries()) {
       if (stopped || Date.now() >= deadline) return;
+      const remaining = deadline - Date.now();
+      const fairShare = remaining / (endpoints.length - index);
+      const allowance = preferred && index === 0 ? Math.max(fairShare, remaining / 2) : fairShare;
+      const attemptEnd = Date.now() + Math.max(1, Math.floor(allowance));
       let socket;
       try {
-        socket = await pin(endpoint, invite.fingerprint, Math.min(endpoint.peerId ? 3e3 : 650, Math.max(1, deadline - Date.now())));
+        socket = await pin(endpoint, invite.fingerprint, Math.min(endpoint.peerId ? 3e3 : 650, Math.max(1, attemptEnd - Date.now())));
         const proof = entry?.proof ?? tomb.proof;
-        const body = JSON.stringify(authority.seal({ roomId: invite.roomId, target: invite.fingerprint, memberHash: succession.hash(proof), nonce: randomBytes(16).toString("hex"), at: Date.now(), ...tomb ? { deleted: tomb.record } : {} }, authority.memberKey(proof)));
+        const admission = entry ? admissionFor(entry) : void 0;
+        const body = JSON.stringify(authority.seal({ roomId: invite.roomId, target: invite.fingerprint, memberHash: succession.hash(proof), nonce: randomBytes(16).toString("hex"), at: Date.now(), view, ...entry ? { admission, needAdmission: !admission.length } : {}, ...offerNonce ? { offerNonce } : {}, ...tomb ? { deleted: tomb.record } : {} }, authority.memberKey(proof)));
         const response = await new Promise((resolve, reject) => {
           let raw = Buffer.alloc(0);
           const timer = setTimeout(() => {
             socket.destroy();
             reject(unavailable());
-          }, 1200);
+          }, Math.max(1, Math.min(offerNonce ? 5e3 : 1200, attemptEnd - Date.now())));
           const finish = () => {
             clearTimeout(timer);
             socket.destroy();
@@ -5940,18 +6314,18 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
               reject(unavailable());
               return;
             }
-            const index = raw.indexOf("\r\n\r\n");
-            if (index < 0) return;
-            const head = raw.subarray(0, index).toString();
+            const index2 = raw.indexOf("\r\n\r\n");
+            if (index2 < 0) return;
+            const head = raw.subarray(0, index2).toString();
             if (!/^HTTP\/1\.[01] 200 /m.test(head)) {
               finish();
               reject(unavailable());
               return;
             }
             const length = Number(/content-length:\s*(\d+)/i.exec(head)?.[1]);
-            if (Number.isInteger(length) && raw.length >= index + 4 + length) {
+            if (Number.isInteger(length) && raw.length >= index2 + 4 + length) {
               try {
-                const value = JSON.parse(raw.subarray(index + 4, index + 4 + length));
+                const value = JSON.parse(raw.subarray(index2 + 4, index2 + 4 + length));
                 finish();
                 resolve(value);
               } catch (error) {
@@ -5965,66 +6339,188 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
         });
         if (response.deleted) {
           if (response.deleted.roomId !== invite.roomId) throw Error("Resposta de outra sala.");
-          acceptDeletion(response.deleted);
+          const signed = response.deleted, state = entry?.state;
+          if (state && signed.action === "delete" && signed.ownerId === state.room.ownerId && signed.createdAt === state.room.createdAt && authority.valid(signed, state.authority?.publicKey)) {
+            try {
+              acceptDeletion(signed);
+            } catch (error) {
+              error.pendingDeletion = true;
+              throw error;
+            }
+          } else acceptDeletion(signed);
           return { deleted: true };
         }
         const contact = decodeInvite(response.invitation, { allowExpired: true });
         if (contact.roomId !== invite.roomId || contact.fingerprint !== invite.fingerprint) throw Error("Contato inv\xE1lido.");
+        if (entry && response.recipientAdmission?.length) {
+          const leaf = response.recipientAdmission.at(-1);
+          if (leaf.memberKey !== authority.memberPublic(entry.proof) || leaf.tokenHash !== succession.hash(entry.proof) || leaf.memberId !== entry.selfId) throw Error("Admiss\xE3o de outra identidade.");
+          const updated = store.admitPath(invite.roomId, response.recipientAdmission);
+          (replicas.get(invite.roomId)?.pilot ?? pilot).adoptAdmissions(updated.state);
+        }
         if (entry && response.state) {
-          if (response.state.roomId !== invite.roomId) throw Error("Resposta de outra sala.");
-          const images = pilot.replicaAssets(response.state, response.assets, response.avatars, entry);
-          store.remember(response.state, entry.proof, [response.invitation], images);
-          pilot.adoptRoomState(response.state, images);
-          replicas.get(invite.roomId)?.pilot.adoptRoomState(response.state, images);
+          const incoming = response.state, local2 = store.get(invite.roomId);
+          if (!local2 || incoming.roomId !== invite.roomId || incoming.room?.id !== invite.roomId || incoming.room.ownerId !== local2.state.room.ownerId || incoming.room.createdAt !== local2.state.room.createdAt || !authority.valid(incoming.authority, local2.state.authority?.publicKey) || authority.canonical(incoming.authority.room) !== authority.canonical(incoming.room)) throw Error("Resposta de outra sala.");
+          if (incoming.room.updatedAt >= local2.state.room.updatedAt) {
+            const next = { ...local2.state, room: incoming.room, authority: incoming.authority };
+            next.stateId = succession.stateId(next);
+            const images = pilot.replicaAssets(next, response.assets, response.avatars, local2);
+            if (next.stateId !== local2.state.stateId || Object.keys(images.assets).some((id) => !local2.assets[id]) || Object.keys(images.avatars).some((id) => !local2.avatars[id])) {
+              store.remember(next, local2.proof, [response.invitation], images);
+              (replicas.get(invite.roomId)?.pilot ?? pilot).adoptRoomState(next, images);
+            }
+          }
         }
         if (!endpoint.peerId) response.invitation = encodeInvite({ ...contact, endpoints: [endpoint, ...contact.endpoints.filter((e) => e.host !== endpoint.host || e.port !== endpoint.port)].slice(0, 8) }, { allowExpired: true });
         store.updateContacts(invite.roomId, [response.invitation]);
-        return response;
-      } catch {
+        return { ...response, via: endpoint };
+      } catch (error) {
         socket?.destroy();
+        if (error.pendingDeletion) throw error;
       }
     }
   }
-  async function savedRoute(roomId) {
+  function needsPublicClaim(id, source) {
+    return source === pilot && pendingPrimaryClaims.has(id);
+  }
+  async function contactRoutes(roomId) {
     const entry = store.get(roomId);
     if (!entry) throw Error("Esta sala n\xE3o est\xE1 salva ou foi exclu\xEDda.");
     const available = [];
-    const deadline = Date.now() + 5500, seen = /* @__PURE__ */ new Set(), contacts = entry.contacts.slice().reverse().filter((text) => {
+    const seen = /* @__PURE__ */ new Set([identity.fingerprint]), contacts = entry.contacts.filter((text) => {
       const key = decodeInvite(text, { allowExpired: true }).fingerprint;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
-    }).slice(0, 8);
-    for (let i = 0; i < contacts.length && Date.now() < deadline; i += 2) {
-      const peers = await Promise.all(contacts.slice(i, i + 2).map((text) => queryPeer(text, entry, void 0, deadline)));
+    });
+    const deadline = Date.now() + preflightMs;
+    for (let i = 0; i < contacts.length; i += contactsPerBatch) {
+      running();
+      const remainingBatches = Math.ceil((contacts.length - i) / contactsPerBatch);
+      const batchDeadline = Date.now() + Math.max(1, Math.floor((deadline - Date.now()) / remainingBatches));
+      const peers = await Promise.all(contacts.slice(i, i + contactsPerBatch).map((text) => queryPeer(text, entry, void 0, batchDeadline, void 0, false, "routes")));
       if (store.deletion(roomId)) throw Error("Esta sala foi exclu\xEDda por quem a criou.");
       available.push(...peers.filter((peer) => peer?.invitation));
     }
-    const current = store.get(roomId), self = await ownContact(current);
-    available.push({ invitation: self, term: current.state.term, serving: replicas.has(roomId) || pilot.isServing(roomId) });
-    available.sort((a, b) => Number(b.serving) - Number(a.serving) || b.term - a.term || decodeInvite(a.invitation, { allowExpired: true }).fingerprint.localeCompare(decodeInvite(b.invitation, { allowExpired: true }).fingerprint));
+    const current = store.get(roomId), self = await ownContact(current), source = replicas.get(roomId)?.pilot ?? pilot;
+    available.push({ invitation: self, term: current.state.term, activeMembers: source.activeMembers(roomId), serving: source.isServing(roomId), needsPublicClaim: needsPublicClaim(roomId, source) });
+    available.sort((a, b) => Number((b.activeMembers ?? 0) > 0) - Number((a.activeMembers ?? 0) > 0) || Number(b.serving) - Number(a.serving) || b.term - a.term || Number(b.invitation !== self) - Number(a.invitation !== self) || decodeInvite(a.invitation, { allowExpired: true }).fingerprint.localeCompare(decodeInvite(b.invitation, { allowExpired: true }).fingerprint));
+    return { available, current, self };
+  }
+  function preflight(roomId) {
+    if (!preflights.has(roomId)) {
+      const work = contactRoutes(roomId).finally(() => preflights.delete(roomId));
+      preflights.set(roomId, work);
+    }
+    return preflights.get(roomId);
+  }
+  function responds(socket) {
+    return new Promise((resolve) => {
+      if (socket.readyState !== WebSocket.OPEN) {
+        resolve(false);
+        return;
+      }
+      const nonce = randomBytes(16);
+      const done = (value) => {
+        clearTimeout(timer);
+        socket.off("pong", pong);
+        socket.off("close", closed);
+        resolve(value);
+      };
+      const closed = () => done(false), pong = (data) => {
+        if (data.equals(nonce)) done(true);
+      };
+      const timer = setTimeout(closed, 900);
+      socket.on("pong", pong);
+      socket.once("close", closed);
+      try {
+        socket.ping(nonce, (err) => {
+          if (err) closed();
+        });
+      } catch {
+        closed();
+      }
+    });
+  }
+  async function rendezvousOffer(roomId, nonce) {
+    const { available, self } = await preflight(roomId);
+    const current = store.get(roomId);
+    if (!current) throw unavailable();
+    const active = available.find((peer) => peer.serving && !peer.needsPublicClaim);
+    if (active && active.invitation !== self) {
+      const result2 = (await queryPeer(active.invitation, current, void 0, Date.now() + offerQueryMs, nonce, false, "routes", active.via))?.offer;
+      if (!result2 || store.deletion(roomId)) throw unavailable();
+      const target = decodeInvite(result2.invitation);
+      if (target.fingerprint !== decodeInvite(active.invitation, { allowExpired: true }).fingerprint || !validOffer(result2, current, nonce, target.fingerprint)) throw unavailable();
+      const alias = authority.seal({ action: "redirect", roomId, nonce, from: identity.fingerprint, to: target.fingerprint, invitation: succession.hash(result2.invitation) }, authority.memberKey(current.proof));
+      return { ...result2, alias, aliasAdmission: admissionFor(store.get(roomId)) };
+    }
+    if (!active && await liveUpstream(roomId)) throw unavailable();
+    const source = replicas.get(roomId)?.pilot ?? pilot;
+    const result = await offer(current, source.isServing(roomId) ? source : startReplica(current), nonce);
+    if (source === pilot) pendingPrimaryClaims.delete(roomId);
+    return result;
+  }
+  async function liveUpstream(roomId) {
+    const sources = [...upstreams].filter(([, route]) => route.invite.roomId === roomId && route.invite.fingerprint !== identity.fingerprint);
+    return (await Promise.all(sources.map(([socket]) => responds(socket)))).some(Boolean);
+  }
+  async function savedRoute(roomId) {
+    const { available, current, self } = await preflight(roomId);
     const chosen = available[0];
+    if (!chosen.serving && await liveUpstream(roomId)) throw unavailable();
+    if (chosen.invitation !== self) {
+      await queryPeer(chosen.invitation, current, void 0);
+      if (!store.get(roomId)) throw unavailable();
+    }
     if (chosen.invitation === self && !pilot.hasRoom(roomId)) startReplica(current);
     return connect(chosen.invitation, current.proof);
   }
-  async function connect(text, proof, internetOnly = false) {
+  async function connect(text, proof, internetOnly = false, deadline = Infinity, existingOnly = false, preferred) {
     const invite = decodeInvite(text, { allowExpired: !!proof });
     if (store.deletion(invite.roomId)) throw Error("Esta sala foi exclu\xEDda por quem a criou.");
-    const probe = await openRemote(invite, void 0, proof, internetOnly);
-    probe.close();
-    const bridgePort = await ensureBridge();
-    running();
-    const accessKey = randomBytes(32).toString("base64url");
-    if (routes.size >= 64) throw Error("Limite de conex\xF5es atingido.");
-    routes.set(accessKey, { invite, proof, internetOnly, clients: /* @__PURE__ */ new Set(), checkpoints: /* @__PURE__ */ new Map(), lifetime: new AbortController() });
-    return { config: { signalUrl: "ws://127.0.0.1:" + bridgePort + "/signal", accessKey, direct: true, profileScope: ["oleaf.direct", invite.fingerprint, invite.roomId, succession.hash(invite.token)].join(".") }, roomId: invite.roomId, code: invite.code, invitation: text, ...proof ? { resumeProof: proof } : {} };
+    if (proof && internetOnly && invite.fingerprint !== identity.fingerprint) {
+      await queryPeer(text, store.get(invite.roomId), void 0, Date.now() + Math.min(4500, deadline - performance.now()), void 0, true, "routes");
+      if (store.deletion(invite.roomId)) throw Error("Esta sala foi exclu\xEDda por quem a criou.");
+    }
+    const probe = await openRemote(invite, void 0, proof, internetOnly, deadline, existingOnly, preferred);
+    try {
+      const bridgePort = await ensureBridge();
+      running();
+      const accessKey = randomBytes(32).toString("base64url");
+      if (routes.size >= 64) throw Error("Limite de conex\xF5es atingido.");
+      const route = { invite, proof, internetOnly, existingOnly, preferred, clients: /* @__PURE__ */ new Set(), checkpoints: /* @__PURE__ */ new Map(), lifetime: new AbortController() };
+      if (existingOnly) {
+        route.probe = probe;
+        route.probeTimer = setTimeout(() => {
+          route.probe = void 0;
+          probe.terminate();
+        }, 1e3);
+        route.probeTimer.unref();
+      } else probe.close();
+      routes.set(accessKey, route);
+      return { config: { signalUrl: "ws://127.0.0.1:" + bridgePort + "/signal", accessKey, direct: true, profileScope: ["oleaf.direct", invite.fingerprint, invite.roomId, succession.hash(invite.token)].join(".") }, roomId: invite.roomId, code: invite.code, invitation: text, ...proof ? { resumeProof: proof } : {} };
+    } catch (error) {
+      probe.terminate();
+      throw error;
+    }
   }
-  async function discoverInternet(code, roomId) {
+  function trustedMembers(path2, signed, cached) {
+    if (path2?.length) return authority.verifiedPath(path2, signed.publicKey, signed.room, cached?.state.ownerTokenHash) ? [{ publicKey: path2.at(-1).memberKey }] : [];
+    return cached?.state.members ?? [];
+  }
+  function validOffer(result, cached, nonce, fingerprint) {
+    const signed = result.authority;
+    if (!signed || !authority.valid(signed, cached?.state.authority?.publicKey ?? signed.publicKey)) return false;
+    const members = trustedMembers(result.admission, signed, cached);
+    return authority.validRendezvous(result.coordinator, { nonce, fingerprint, roomId: signed.room.id, code: signed.room.code }, members);
+  }
+  async function discoverInternet(code, roomId, deadline) {
     if (typeof code !== "string" || !/^[A-HJ-NP-Z2-9]{8}$/.test(code) || roomId !== void 0 && (typeof roomId !== "string" || roomId.length > 64)) throw Error("C\xF3digo de sala inv\xE1lido.");
-    const stream = await tunnel.dial("oleaf-v1-room-" + code, { v: 1, kind: "room", code }, 15e3);
+    const stream = await tunnel.dial("oleaf-v1-room-" + code, { v: 1, kind: "room", code }, Math.min(15e3, deadline - performance.now()));
     const secure = tls.connect({ socket: stream, rejectUnauthorized: false, minVersion: "TLSv1.2" });
     track(secure);
-    const timer = setTimeout(() => secure.destroy(unavailable()), 6e3);
+    const timer = setTimeout(() => secure.destroy(unavailable()), Math.max(1, Math.min(deadline - performance.now(), preflightMs + offerQueryMs + 1500)));
     try {
       await once(secure, "secureConnect");
       const fingerprint = createHash("sha256").update(secure.getPeerCertificate().raw).digest("hex");
@@ -6057,11 +6553,15 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
         secure.write("GET /invite HTTP/1.1\r\nHost: oleaf.invalid\r\nx-oleaf-nonce: " + nonce + "\r\nConnection: close\r\n\r\n");
       });
       const invite = decodeInvite(response.invitation), signed = response.authority;
-      if (invite.fingerprint !== fingerprint || invite.code !== code || roomId && invite.roomId !== roomId || signed?.room?.id !== invite.roomId || signed.room.code !== code || !authority.valid(signed, signed.publicKey)) throw Error("O encontro respondeu com outra sala ou identidade inv\xE1lida.");
+      if (invite.code !== code || roomId && invite.roomId !== roomId || signed?.room?.id !== invite.roomId || signed.room.code !== code || !authority.valid(signed, signed.publicKey)) throw Error("O encontro respondeu com outra sala ou identidade inv\xE1lida.");
       const cached = store.get(invite.roomId);
       if (store.deletion(invite.roomId)) throw Error("Esta sala foi exclu\xEDda por quem a criou.");
       if (cached && (!authority.valid(signed, cached.state.authority.publicKey) || signed.room.ownerId !== cached.state.room.ownerId || signed.room.createdAt !== cached.state.room.createdAt)) throw Error("A identidade de quem criou a sala mudou.");
-      if (cached && !authority.validRendezvous(response.coordinator, { nonce, fingerprint, roomId: invite.roomId, code }, cached.state.members)) throw Error("N\xE3o foi poss\xEDvel autenticar o coordenador desta sala.");
+      if (invite.fingerprint !== fingerprint) {
+        const alias = response.alias, members = trustedMembers(response.aliasAdmission, signed, cached);
+        if (alias?.action !== "redirect" || alias.roomId !== invite.roomId || alias.nonce !== nonce || alias.from !== fingerprint || alias.to !== invite.fingerprint || alias.invitation !== succession.hash(response.invitation) || !members.some((m) => m.publicKey === alias.publicKey) || !authority.valid(alias, alias.publicKey)) throw Error("Redirecionamento de sala inv\xE1lido.");
+      }
+      if ((cached || response.admission?.length || invite.fingerprint !== fingerprint) && !validOffer(response, cached, nonce, invite.fingerprint)) throw Error("N\xE3o foi poss\xEDvel autenticar o coordenador desta sala.");
       return { text: response.invitation, proof: cached?.proof };
     } finally {
       clearTimeout(timer);
@@ -6080,7 +6580,8 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
           const cursor = contactCursors.get(job.id) ?? 0;
           contactCursors.set(job.id, cursor + 1);
           const text = job.contacts[cursor % job.contacts.length];
-          return text ? queryPeer(text, job.entry, job.tomb, deadline) : void 0;
+          return text ? queryPeer(text, job.entry, job.tomb, deadline).catch(() => {
+          }) : void 0;
         }));
         syncCursor += 2;
       } finally {
@@ -6090,21 +6591,91 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
   }, 3e4);
   syncTimer.unref();
   if (store.entries().length || store.deletions().length) await ensureTLSListener();
+  function authorizeRoomMutation({ roomId, op, input } = {}) {
+    const entry = store.get(roomId);
+    if (!entry || entry.selfId !== entry.state.room.ownerId) throw Error("Somente quem criou a sala pode fazer isso.");
+    const previous = entry.state.room;
+    if (op === "remove") return store.signOwner({ action: "delete", roomId, ownerId: previous.ownerId, createdAt: previous.createdAt, deletedAt: Date.now() });
+    if (op !== "update") throw Error("Altera\xE7\xE3o inv\xE1lida.");
+    const fields = roomInput({ ...input, capacity: input?.capacity ?? previous.capacity });
+    if (fields.visual) {
+      const visual = { ...fields.visual };
+      for (const key of ["image", "banner"]) {
+        if (visual[key] === null) {
+          delete visual[key];
+          delete visual[key + "Id"];
+        } else if (visual[key]) {
+          visual[key + "Id"] = succession.hash(visual[key]);
+          delete visual[key];
+        }
+      }
+      fields.visual = visual;
+    }
+    return store.signOwner({ action: "room", room: { ...previous, ...fields, updatedAt: Math.max(Date.now(), previous.updatedAt + 1) } });
+  }
+  function savedRoom(entry) {
+    return { ...entry.state.room, code: entry.contacts.at(-1) ?? entry.state.room.code, selfId: entry.selfId, members: [], offline: true, visual: { ...entry.state.room.visual, ...Object.fromEntries(["image", "banner"].flatMap((key) => entry.assets[entry.state.room.visual?.[key + "Id"]] ? [[key, entry.assets[entry.state.room.visual[key + "Id"]]]] : [])) } };
+  }
   return {
+    async readImageSource(crop) {
+      running();
+      return imageSources.read(crop);
+    },
+    async saveImageSource(input) {
+      running();
+      imageSources.save(input);
+    },
     async internetInfo() {
       const info = await tunnel.info();
       running();
-      return { ...info, fingerprint: identity.fingerprint, rooms: store.entries().map((entry) => ({ roomId: entry.state.roomId, code: entry.state.room.code, serving: pilot.isServing(entry.state.roomId) || replicas.get(entry.state.roomId)?.pilot.isServing(entry.state.roomId) === true })) };
+      if (store.entries().length) await ensureTLSListener();
+      running();
+      const serving = (id) => (replicas.get(id)?.pilot ?? pilot).isServing(id);
+      const legacy = store.entries().filter((entry) => !serving(entry.state.roomId) && !admissionFor(entry).length);
+      const next = legacy.sort((a, b) => (legacyEligibility.get(a.state.roomId)?.at ?? 0) - (legacyEligibility.get(b.state.roomId)?.at ?? 0))[0];
+      if (next && Date.now() - (legacyEligibility.get(next.state.roomId)?.at ?? 0) >= 4e3) {
+        const id = next.state.roomId;
+        try {
+          const { available, self } = await preflight(id);
+          legacyEligibility.set(id, { at: Date.now(), eligible: !available.some((peer) => peer.serving && peer.invitation !== self) });
+        } catch {
+          legacyEligibility.delete(id);
+        }
+      }
+      return { ...info, fingerprint: identity.fingerprint, rooms: store.entries().map((entry) => ({
+        roomId: entry.state.roomId,
+        code: entry.state.room.code,
+        serving: serving(entry.state.roomId),
+        eligible: serving(entry.state.roomId) || !!admissionFor(entry).length || legacyEligibility.get(entry.state.roomId)?.eligible === true
+      })) };
     },
     async connectInternet({ code, roomId } = {}) {
       running();
       if (pendingConnections >= 8) throw Error("Aguarde as conex\xF5es em andamento.");
       pendingConnections++;
+      const deadline = performance.now() + 4e4;
       try {
-        const found = await discoverInternet(code, roomId);
-        return await connect(found.text, found.proof, true);
+        const found = await discoverInternet(code, roomId, deadline);
+        return await connect(found.text, found.proof, true, deadline);
       } finally {
         pendingConnections--;
+      }
+    },
+    async resumeExistingRoom(roomId) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const { available, current } = await preflight(roomId);
+        const host2 = available.find((peer) => peer.serving && !peer.needsPublicClaim && (peer.needsPublicClaim === false || peer.activeMembers !== 0));
+        if (!host2) {
+          if (await liveUpstream(roomId) || !store.get(roomId)) throw unavailable();
+          running();
+          legacyEligibility.set(roomId, { at: Date.now(), eligible: true });
+          return null;
+        }
+        try {
+          return await connect(host2.invitation, current.proof, false, Infinity, true, host2.via);
+        } catch (error) {
+          if (attempt || stopped || store.deletion(roomId)) throw error;
+        }
       }
     },
     async resumeLocalRoom(roomId) {
@@ -6114,14 +6685,9 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       running();
       const entry = store.get(roomId);
       if (!entry) throw Error("Esta sala n\xE3o est\xE1 salva ou foi exclu\xEDda.");
-      const existing = replicas.get(roomId);
-      if (!(existing?.pilot ?? pilot).isServing(roomId)) {
-        if (existing) replicas.delete(roomId);
-        startReplica(entry);
-        standbys.delete(roomId);
-        if (existing) await existing.pilot.close();
-      }
-      return connect(await ownContact(entry), entry.proof);
+      const resolved = await rendezvousOffer(roomId, randomBytes(16).toString("hex"));
+      const electedHere = decodeInvite(resolved.invitation).fingerprint === identity.fingerprint;
+      return connect(resolved.invitation, entry.proof, false, Infinity, electedHere);
     },
     migrateLegacy(proofs) {
       if (store.migrationDone) return null;
@@ -6140,30 +6706,26 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       }
       return null;
     },
-    authorizeRoomMutation({ roomId, op, input } = {}) {
-      const entry = store.get(roomId);
-      if (!entry || entry.selfId !== entry.state.room.ownerId) throw Error("Somente quem criou a sala pode fazer isso.");
-      const previous = entry.state.room;
-      if (op === "remove") return store.signOwner({ action: "delete", roomId, ownerId: previous.ownerId, createdAt: previous.createdAt, deletedAt: Date.now() });
-      if (op !== "update") throw Error("Altera\xE7\xE3o inv\xE1lida.");
-      const fields = roomInput({ ...input, capacity: input?.capacity ?? previous.capacity });
-      if (fields.visual) {
-        const visual = { ...fields.visual };
-        for (const key of ["image", "banner"]) {
-          if (visual[key] === null) {
-            delete visual[key];
-            delete visual[key + "Id"];
-          } else if (visual[key]) {
-            visual[key + "Id"] = succession.hash(visual[key]);
-            delete visual[key];
-          }
-        }
-        fields.visual = visual;
+    authorizeRoomMutation,
+    updateSavedRoom({ roomId, input } = {}) {
+      running();
+      const signed = authorizeRoomMutation({ roomId, op: "update", input }), entry = store.get(roomId);
+      const supplied = {};
+      for (const key of ["image", "banner"]) {
+        const value = input?.visual?.[key], id = signed.room.visual?.[key + "Id"];
+        if (value) supplied[id] = value;
+        else if (id && (id !== entry.state.room.visual?.[key + "Id"] || !entry.assets[id])) throw Error("Esta imagem n\xE3o pertence \xE0 sala.");
       }
-      return store.signOwner({ action: "room", room: { ...previous, ...fields, updatedAt: Math.max(Date.now(), previous.updatedAt + 1) } });
+      const state = { ...entry.state, room: signed.room, authority: signed, revision: entry.state.revision + 1 };
+      state.stateId = succession.stateId(state);
+      const images = pilot.replicaAssets(state, supplied, entry.avatars, entry);
+      store.remember(state, entry.proof, [], images);
+      pilot.adoptRoomState(state, images);
+      replicas.get(roomId)?.pilot.adoptRoomState(state, images);
+      return savedRoom(store.get(roomId));
     },
     listSavedRooms() {
-      return store.entries().map((entry) => ({ ...entry.state.room, code: entry.contacts.at(-1) ?? entry.state.room.code, selfId: entry.selfId, members: [], offline: true, visual: { ...entry.state.room.visual, ...Object.fromEntries(["image", "banner"].flatMap((key) => entry.assets[entry.state.room.visual?.[key + "Id"]] ? [[key, entry.assets[entry.state.room.visual[key + "Id"]]]] : [])) } }));
+      return store.entries().map(savedRoom);
     },
     resumeSavedRoom(roomId) {
       if (!resumes.has(roomId)) {
@@ -6222,11 +6784,17 @@ async function startDirectRuntime({ profilePath, host, port = 0, advertisedHosts
       const result = { roomId, peerId: entry.self.identity.id, invitation: entry.invitation };
       if (entry === active) return result;
       succession.check(entry.elected);
+      const { available, self } = await preflight(roomId);
+      const activeHost = available.some((peer) => peer.serving && peer.activeMembers > 0 && peer.invitation !== self);
+      succession.check(!activeHost && store.get(roomId) && standbys.get(roomId) === standby);
+      if (!entry.state.delegated) succession.check(!await liveUpstream(roomId));
       succession.check(replicas.size < 32 || active);
       const replica = createPilotServer({
         accessKey: randomBytes(32).toString("base64url"),
         directMode: true,
-        replica: { state: entry.state, peerId: result.peerId, assets: entry.assets, avatarAssets: entry.avatars },
+        persistentHost: true,
+        beforeMembership: preflight,
+        replica: { state: entry.state, peerId: result.peerId, assets: entry.assets, avatarAssets: entry.avatars, signAdmission: replicaSigner(store.get(roomId)) },
         onCheckpoint(state, _proof, assets, avatars) {
           const saved = store.get(roomId);
           if (saved) store.remember(state, saved.proof, [], { assets, avatars });

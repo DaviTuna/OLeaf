@@ -8,25 +8,17 @@ import "./room-final.css";
 import "./settings-final.css";
 import "./media-final.css";
 import "./gameplay-final.css";
-import { loadPreferences, makeAccentPalette } from "./appearance";
+import "./forest-theme.css";
+import "./interface-refinement.css";
+import "./environments.css";
+import "./app-experience.css";
+import "./tour-presentation.css";
+import "./menu-surfaces.css";
+import { applyAppearance, defaultPreferences, loadStartupPreferences } from "./appearance";
 
-const initial = loadPreferences(localStorage),
-  theme =
-    initial.theme === "system"
-      ? matchMedia("(prefers-color-scheme: dark)").matches
-        ? "dark"
-        : "light"
-      : initial.theme;
-document.documentElement.dataset.theme = theme;
-const palette = makeAccentPalette(initial.accent, theme);
-for (const [key, value] of Object.entries({
-  "--gold": palette.color,
-  "--gold-hover": palette.hover,
-  "--gold-soft": palette.soft,
-  "--gold-line": palette.line,
-  "--on-gold": palette.ink,
-}))
-  document.documentElement.style.setProperty(key, value);
+let initial = defaultPreferences;
+try { initial = loadStartupPreferences(localStorage); } catch { /* Storage can be unavailable. */ }
+applyAppearance(initial);
 document.documentElement.classList.toggle(
   "no-anim",
   !initial.animations || matchMedia("(prefers-reduced-motion: reduce)").matches,

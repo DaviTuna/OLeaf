@@ -4,7 +4,7 @@ O destinatário recebe um DMG contendo `OLeaf.app` e o atalho para Aplicativos. 
 
 ## Distribuição
 
-A versão 0.5.1 usa conexão direta entre Windows e Mac. O instalador experimental recebe o nome `OLeaf-0.5.1-macOS-arm64-EXPERIMENTAL.dmg`. A execução 45891728905 registra a compilação e os testes do instalador 0.4.5. Consulte a execução da versão 0.5.1 e seu recibo para conferir os resultados desta versão. [Fonte pública](https://github.com/DaviTuna/OLeaf) · [Build 0.4.5](https://github.com/DaviTuna/OLeaf/actions/runs/45891728905).
+A versão 1.0.3 usa o mesmo código de interface e conexão direta da versão Windows 1.0.3. O instalador recebe o nome `OLeaf-1.0.3-macOS-arm64-EXPERIMENTAL.dmg`. O código-fonte correspondente é entregue separadamente; não fica dentro do aplicativo nem do DMG. [Fonte pública](https://github.com/DaviTuna/OLeaf). O recibo de cada build registra a validação realmente executada, sem tratar a compilação como um teste físico de tela/áudio.
 
 ## Áudio e compatibilidade
 
@@ -20,9 +20,9 @@ Em macOS arm64 com o checkout e dependências instaladas:
 node scripts/package-oleaf-mac.cjs
 ```
 
-A rotina compila Swift com o SDK do Mac, executa os testes de política do helper, compila o renderer, inclui os módulos de áudio, web, fonte e licenças, confere arquitetura arm64, aplica assinatura ad-hoc, verifica o bundle e seu código de inicialização e só então gera/verifica o DMG. Temporários são removidos ao final. O recibo informa quais verificações foram feitas e não declara teste interativo de tela/áudio.
+A rotina compila Swift com o SDK do Mac, executa os testes de política do helper, compila o renderer, inclui os módulos de áudio, web e licenças, confere arquitetura arm64, aplica assinatura ad-hoc, verifica o bundle e seu código de inicialização e só então gera/verifica o DMG. O fonte fica separado. Temporários são removidos ao final. O recibo informa quais verificações foram feitas e não declara teste interativo de tela/áudio.
 
-O workflow manual `.github/workflows/macos.yml` usa o runner padrão `macos-15` de um repositório público. Ele executa os testes, empacota o aplicativo direto com assinatura ad-hoc e transfere o DMG e o recibo em uma prerelease. O token automático do GitHub autoriza a transferência em tempo de build. O workflow não exige credenciais de conexão nem de assinatura.
+O workflow manual `.github/workflows/macos.yml` usa o runner padrão `macos-15` de um repositório público. Ele executa os testes, empacota o aplicativo direto com assinatura ad-hoc e transfere o DMG e o recibo em um rascunho de prerelease, sem publicação automática. O token automático do GitHub autoriza a transferência em tempo de build. O workflow não exige credenciais de conexão nem de assinatura.
 
 ## Assinatura e permissões
 

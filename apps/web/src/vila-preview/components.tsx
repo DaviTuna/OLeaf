@@ -57,6 +57,7 @@ export function Modal({
   controllerRef,
   className = "",
   artwork,
+  showEyebrow = true,
 }: {
   title: string;
   description?: string;
@@ -71,6 +72,7 @@ export function Modal({
   controllerRef?: Ref<ModalHandle>;
   className?: string;
   artwork?: ReactNode;
+  showEyebrow?: boolean;
 }) {
   const host = useOverlayHost();
   const ref = useRef<HTMLDivElement>(null);
@@ -167,7 +169,7 @@ export function Modal({
       if (event.key !== "Tab" || !ref.current) return;
       const controls = Array.from(
         ref.current.querySelectorAll<HTMLElement>(
-          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]',
+          'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]',
         ),
       ).filter(
         (el) => !el.closest("[inert]") && el.getClientRects().length > 0,
@@ -241,7 +243,7 @@ export function Modal({
           <header className={artwork ? "v-art-header" : ""}>
             <div>
               {artwork}
-              <span className="v-eyebrow">OLeaf</span>
+              {showEyebrow && <span className="v-eyebrow">OLeaf</span>}
               <h2 id={titleId}>{title}</h2>
               {description && <p id={descriptionId}>{description}</p>}
             </div>

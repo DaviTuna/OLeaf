@@ -9,14 +9,14 @@ function assertMacHost(platform = process.platform, arch = process.arch) {
   if (arch !== 'arm64') throw new Error('Use um Mac ou runner macOS arm64 para gerar a versão Apple Silicon.');
 }
 
-function macInstallerConfiguration(root, {output, application, signed = false, source}) {
+function macInstallerConfiguration(root, {output, application, signed = false}) {
   const entitlements = path.join(root, 'native/macos-audio/entitlements.plist');
   return {
     appId:'local.vila.preview', productName:'OLeaf', asar:false, publish:null,
     electronVersion:JSON.parse(fs.readFileSync(path.join(root,'apps/desktop/package.json'),'utf8')).devDependencies.electron,
     directories:{app:application, output, buildResources:path.join(root,'apps/desktop/build')},
     files:['**/*'],
-    extraResources:source ? [{from:source,to:'Codigo-fonte'}] : [],
+    extraResources:[],
     extraMetadata:{name:'oleaf',version:releaseVersion(root),main:'preview.cjs',author:{name:'TTKPRODUCTIONS'}},
     forceCodeSigning:signed,
     mac:{
@@ -39,6 +39,7 @@ function validateMacApplication(bundle, version) {
   const resources = path.join(contents,'Resources'), application = path.join(resources,'app');
   if (fs.lstatSync(resources,{throwIfNoEntry:false})?.isDirectory()) {
     for (const name of fs.readdirSync(resources)) {
+      if (name.toLowerCase() === 'codigo-fonte') throw new Error('O código-fonte deve ser distribuído separado do aplicativo Mac.');
       if (isPrivatePath([name])) throw new Error('Arquivo privado no pacote OLeaf: '+name);
     }
   }

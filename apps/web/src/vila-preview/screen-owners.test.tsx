@@ -34,12 +34,13 @@ function captions(html: string) {
 }
 
 describe("shared screen owner captions", () => {
-  it("identifies each grid source by the real owner ID and room avatar below its video", () => {
+  it("identifica a fonte própria como Você e as fontes remotas por dono e avatar reais", () => {
     const html = markup();
     const owners = captions(html);
     expect(owners).toHaveLength(3);
     expect(owners[0]).toContain('data-owner-id="me"');
     expect(owners[0]).toContain("Davi");
+    expect(owners[0]).toContain('class="o-source-owner-name" title="Você">Você</span>');
     expect(owners[0]).toContain('src="data:image/png;base64,AA=="');
     expect(owners[1]).toContain('data-owner-id="bernardo"');
     expect(owners[1]).toContain("Bernardo · Silva");

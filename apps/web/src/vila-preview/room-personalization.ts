@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import type { Room, RoomVisualData } from "./rooms";
 export type { RoomVisualData } from "./rooms";
-import { normalizeHex } from "./appearance";
+import { normalizeHex, makeAccentPalette } from "./appearance";
 
 // Scope the room's identity to its surfaces; never change the app's accent.
 export function roomAccentStyle(visual: RoomVisualData = {}): CSSProperties {
@@ -11,6 +11,7 @@ export function roomAccentStyle(visual: RoomVisualData = {}): CSSProperties {
         "--room-color": color,
         "--room-soft": color + "14",
         "--room-line": color + "80",
+        "--room-ink": makeAccentPalette(color,'dark').ink,
       } as CSSProperties)
     : {};
 }

@@ -20,6 +20,11 @@ function fixture() {
   const service = new LocalRoomService(options);
   return { service, options, values, controller: new RoomController(service) };
 }
+async function createEntered(controller: RoomController, input: Parameters<RoomController["create"]>[0], beforeEnter?: () => void) {
+  const room = await controller.create(input);
+  await controller.join(room.code, beforeEnter);
+  return room;
+}
 const input = {
   name: "Minha sala",
   description: "Uma tela para compartilhar",
@@ -28,7 +33,7 @@ const input = {
 };
 
 describe("complete local room flow", () => {
-  it("starts empty and creates, selects and enters a room atomically", async () => {
+  it("starts empty and explicitly enters a created room atomically", async () => {
     const { controller } = fixture();
     await controller.load();
     expect(controller.getSnapshot().rooms).toEqual([]);
@@ -41,7 +46,7 @@ describe("complete local room flow", () => {
       )
         invalidStates.push(state.activeRoomId);
     });
-    const room = await controller.create(input);
+    const room = await createEntered(controller, input);
     const state = controller.getSnapshot();
     expect(state.selectedRoomId).toBe(room.id);
     expect(state.activeRoomId).toBe(room.id);
@@ -53,7 +58,7 @@ describe("complete local room flow", () => {
   it("persists created rooms after constructing a new app instance, without auto-capturing or joining", async () => {
     const { controller, options } = fixture();
     await controller.load();
-    const created = await controller.create(input);
+    const created = await createEntered(controller, input);
     const reopened = new RoomController(new LocalRoomService(options));
     await reopened.load();
     expect(reopened.getSnapshot().rooms[0]?.id).toBe(created.id);
@@ -64,9 +69,9 @@ describe("complete local room flow", () => {
   it("rejects duplicate names and preserves the existing active room", async () => {
     const { controller } = fixture();
     await controller.load();
-    const created = await controller.create(input);
+    const created = await createEntered(controller, input);
     await expect(
-      controller.create({ ...input, name: "  MINHA   SALA  " }),
+      createEntered(controller, { ...input, name: "  MINHA   SALA  " }),
     ).rejects.toThrow("Já existe");
     expect(controller.getSnapshot().rooms).toHaveLength(1);
     expect(controller.getSnapshot().activeRoomId).toBe(created.id);
@@ -74,7 +79,7 @@ describe("complete local room flow", () => {
   it("edits details while keeping identity and invitation code", async () => {
     const { controller } = fixture();
     await controller.load();
-    const created = await controller.create(input);
+    const created = await createEntered(controller, input);
     const updated = await controller.update(created.id, {
       ...input,
       name: "Cinema",
@@ -92,7 +97,7 @@ describe("complete local room flow", () => {
   it("looks up and joins a formatted invitation code, and leaves without deleting the room", async () => {
     const { controller } = fixture();
     await controller.load();
-    const room = await controller.create(input);
+    const room = await createEntered(controller, input);
     await controller.leave();
     expect(controller.getSnapshot().rooms[0]?.people).toEqual([]);
     expect((await controller.lookup("abcd-efgh")).id).toBe(room.id);
@@ -103,7 +108,7 @@ describe("complete local room flow", () => {
   it("does not change membership or selection if a code is invalid or unknown", async () => {
     const { controller } = fixture();
     await controller.load();
-    const room = await controller.create(input);
+    const room = await createEntered(controller, input);
     await expect(controller.join("errado")).rejects.toThrow("código");
     await expect(controller.join("ZZZZZZZZ")).rejects.toThrow("encontramos");
     expect(controller.getSnapshot().activeRoomId).toBe(room.id);
@@ -112,8 +117,8 @@ describe("complete local room flow", () => {
   it("deletes the active room and recovers a valid selection, including the last room", async () => {
     const { controller } = fixture();
     await controller.load();
-    const first = await controller.create(input);
-    const second = await controller.create({ ...input, name: "Segunda sala" });
+    const first = await createEntered(controller, input);
+    const second = await createEntered(controller, { ...input, name: "Segunda sala" });
     await controller.remove(second.id);
     expect(controller.getSnapshot().activeRoomId).toBe(first.id);
     expect(controller.getSnapshot().selectedRoomId).toBe(first.id);
@@ -134,7 +139,7 @@ describe("complete local room flow", () => {
     });
     const controller = new RoomController(service);
     await controller.load();
-    await expect(controller.create(input)).rejects.toThrow("salvar");
+    await expect(createEntered(controller, input)).rejects.toThrow("salvar");
     expect(controller.getSnapshot().rooms).toEqual([]);
     expect(controller.getSnapshot().activeRoomId).toBeNull();
     expect(controller.getSnapshot().busy).toBeNull();
@@ -150,10 +155,10 @@ describe("complete local room flow", () => {
   it("validates capacity and room names before committing", async () => {
     const { controller } = fixture();
     await controller.load();
-    await expect(controller.create({ ...input, name: "a" })).rejects.toThrow(
+    await expect(createEntered(controller, { ...input, name: "a" })).rejects.toThrow(
       "3",
     );
-    await expect(controller.create({ ...input, capacity: 50 })).rejects.toThrow(
+    await expect(createEntered(controller, { ...input, capacity: 50 })).rejects.toThrow(
       "2 e 6",
     );
     expect(controller.getSnapshot().rooms).toEqual([]);
@@ -161,16 +166,16 @@ describe("complete local room flow", () => {
   it("keeps the current capture on a failed entry and stops it before committing a successful switch", async () => {
     const { controller } = fixture();
     await controller.load();
-    const first = await controller.create(input);
+    const first = await createEntered(controller, input);
     const stop = vi.fn(() => {
       expect(controller.getSnapshot().activeRoomId).toBe(first.id);
     });
     await expect(
-      controller.create({ ...input, name: "a" }, stop),
+      createEntered(controller, { ...input, name: "a" }, stop),
     ).rejects.toThrow();
     await expect(controller.join("ZZZZZZZZ", stop)).rejects.toThrow();
     expect(stop).not.toHaveBeenCalled();
-    const second = await controller.create(
+    const second = await createEntered(controller, 
       { ...input, name: "Outra sala" },
       stop,
     );
@@ -194,10 +199,10 @@ describe("complete local room flow", () => {
     };
     const controller = new RoomController(service);
     await controller.load();
-    const first = controller.create(input);
+    const first = createEntered(controller, input);
     expect(controller.getSnapshot().busy).toBe("create");
     await expect(
-      controller.create({ ...input, name: "Outra sala" }),
+      createEntered(controller, { ...input, name: "Outra sala" }),
     ).rejects.toThrow("Aguarde");
     release();
     await first;
@@ -217,8 +222,8 @@ describe("complete local room flow", () => {
   it("keeps room models stable when selection changes so unchanged cards can skip rendering", async () => {
     const { controller } = fixture();
     await controller.load();
-    const first = await controller.create(input);
-    await controller.create({ ...input, name: "Outra sala" });
+    const first = await createEntered(controller, input);
+    await createEntered(controller, { ...input, name: "Outra sala" });
     const previous = controller.getSnapshot().rooms;
     controller.select(first.id);
     expect(controller.getSnapshot().selectedRoomId).toBe(first.id);
@@ -228,8 +233,8 @@ describe("complete local room flow", () => {
     const { controller } = fixture();
     await controller.load();
     const { capacity: _capacity, ...fields } = input;
-    const first = await controller.create(fields),
-      second = await controller.create({ ...fields, name: "Outra sala" });
+    const first = await createEntered(controller, fields),
+      second = await createEntered(controller, { ...fields, name: "Outra sala" });
     expect(first.capacity).toBe(32);
     expect(controller.getSnapshot().joinedRoomIds).toEqual([
       first.id,

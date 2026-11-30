@@ -36,7 +36,8 @@ app.whenReady().then(async () => {
   const audioRouter = {
     cancelPending() { pendingAudio = false; }, close: stopAudio, stop: stopAudio, acknowledge() {},
     start: async route => {
-      if (route.mode !== 'exclude' || route.apps[0] !== 'discord.exe') throw new Error('Wrong test audio route');
+      // Window selection stays process-scoped even with old app-filter preferences.
+      if (route.mode !== 'window' || route.apps.length !== 0) throw new Error('Window audio must remain scoped to the selected source');
       pendingAudio = true;
       return { id: 'generated-pcm', sampleRate: 48000, channels: 2 };
     },

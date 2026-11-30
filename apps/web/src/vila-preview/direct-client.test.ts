@@ -58,6 +58,31 @@ describe('independent direct clients',()=>{
    await d.connect();await expect(d.request('signal',{roomId:'unknown'})).rejects.toThrow();
    expect(a.client.request).not.toHaveBeenCalled();d.close();
  });
+  it('does not recreate saved-room polling after closure during saved-room discovery',async()=>{
+    vi.useFakeTimers();
+    const local=fake('local'),pending=gate<never[]>(),started=gate<void>();
+    const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),listSavedRooms:vi.fn(()=>{started.resolve();return pending.promise;})};
+    const direct=new DirectClient(config,{bridge,createClient:()=>local.client});
+    try {
+      const connecting=direct.connect().catch(error=>error);
+      await started.promise;direct.close();pending.resolve([]);
+      const result=await connecting;
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(bridge.listSavedRooms).toHaveBeenCalledOnce();
+      expect(result).toMatchObject({code:'CLOSED'});
+    } finally {direct.close();vi.clearAllTimers();vi.useRealTimers();}
+  });
+  it('does not start the local transport after closure during legacy migration',async()=>{
+    const local=fake('local'),pending=gate<null>();
+    const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),migrateLegacy:vi.fn(()=>pending.promise)};
+    const direct=new DirectClient(config,{bridge,createClient:()=>local.client});
+    try {
+      const connecting=direct.connect().catch(error=>error);
+      direct.close();pending.resolve(null);const result=await connecting;
+      expect(local.client.connect).not.toHaveBeenCalled();
+      expect(result).toMatchObject({code:'CLOSED'});
+    } finally {direct.close();}
+  });
 });
 
 function peer(n:number, id='room-'+n) {
@@ -91,6 +116,42 @@ function gate<T>() {
   return {promise,resolve};
 }
 describe('internet room admission', () => {
+  it('publishes a cached guest invitation after restart without opening or joining the room',async()=>{
+    const local=fake('local'),saved={...room('saved-guest','owner'),selfId:'guest',members:[],offline:true};
+    const start=vi.spyOn(InternetGateway.prototype,'start').mockImplementation(()=>{});
+    const publish=vi.spyOn(InternetGateway.prototype,'publishRoom').mockResolvedValue(undefined);
+    const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),internetInfo:vi.fn(),connectInternet:vi.fn(),resumeLocalRoom:vi.fn(),listSavedRooms:vi.fn(async()=>[saved])};
+    const direct=new DirectClient(config,{bridge,createClient:()=>local.client});
+    try{
+      await direct.connect();
+      expect(await direct.createInvitation(saved.id)).toBe(saved.code);
+      expect(publish).toHaveBeenCalledExactlyOnceWith(saved.id,saved.code);
+      expect(direct.getSnapshot().joinedRoomIds).toEqual([]);
+      expect(bridge.connectInternet).not.toHaveBeenCalled();expect(bridge.resumeLocalRoom).not.toHaveBeenCalled();expect(local.client.request).not.toHaveBeenCalled();
+    }finally{direct.close();start.mockRestore();publish.mockRestore();}
+  });
+  it('saves an offline owner card through native storage without joining or discovering a coordinator', async () => {
+    const local=fake('local');
+    let saved={...room('saved','owner'),selfId:'owner',members:[],offline:true};
+    const updateSavedRoom=vi.fn(async({input}:{input:unknown})=>{saved={...saved,...input as {name:string},updatedAt:2};return saved;});
+    const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(),listSavedRooms:vi.fn(async()=>[saved]),updateSavedRoom};
+    const direct=new DirectClient(config,{bridge,createClient:()=>local.client});
+    try {
+      const service=new RemoteRoomService(direct);await service.list();
+      const result=await service.update(saved.id,{name:'Novo título',description:'Descrição nova',kind:'screen'});
+      expect(result.name).toBe('Novo título');
+      expect(direct.getSnapshot().rooms[0]?.name).toBe('Novo título');
+      expect(direct.getSnapshot().joinedRoomIds).toEqual([]);
+      expect(updateSavedRoom).toHaveBeenCalledExactlyOnceWith({roomId:saved.id,input:{name:'Novo título',description:'Descrição nova',kind:'screen'}});
+      expect(bridge.connectInvite).not.toHaveBeenCalled();expect(local.client.request).not.toHaveBeenCalled();
+      updateSavedRoom.mockRejectedValueOnce(new Error('Falha ao gravar'));
+      await expect(service.update(saved.id,{name:'Não salvo',description:'',kind:'screen'})).rejects.toThrow('Falha ao gravar');
+      expect(direct.getSnapshot().rooms[0]?.name).toBe('Novo título');
+      await expect(service.update('unknown',{name:'Outra sala',description:'',kind:'screen'})).rejects.toThrow();
+      expect(updateSavedRoom).toHaveBeenCalledTimes(2);
+    } finally {direct.close();}
+  });
+
   it('lists saved offline rooms with their short code even before a coordinator is available', async () => {
     const local=fake('local'),record=room('saved','owner');
     const oldInvite='OLEAF1.'+btoa(JSON.stringify({code:record.code,endpoints:[],expiresAt:Date.now()+1000})).replace(/=+$/,'');
@@ -103,6 +164,22 @@ describe('internet room admission', () => {
       expect(records).toEqual([expect.objectContaining({id:record.id,code:record.code,offline:true,members:[]})]);
       expect(bridge.connectInternet).not.toHaveBeenCalled();
     } finally {direct.close(); start.mockRestore();}
+  });
+
+  it('saves a disconnected room after leaving and keeps the new metadata over the dormant snapshot',async()=>{
+    const local=fake('local'),remote=peer(81,'left-room');
+    let saved={...remote.record,selfId:remote.client.identity.id,code:remote.invite,members:[],offline:true};
+    const bridge={makeInvite:vi.fn(),connectInvite:vi.fn(async()=>remote.result),listSavedRooms:vi.fn(async()=>[saved]),
+      updateSavedRoom:vi.fn(async({input}:{input:unknown})=>{saved={...saved,...input as {name:string},updatedAt:20};return saved;})};
+    const direct=new DirectClient(config,{bridge,createClient:c=>c===remote.result.config?remote.client:local.client});
+    try {
+      await direct.connect();await direct.request('join',{code:remote.invite});await direct.request('leave',{roomId:remote.id});
+      vi.mocked(remote.client.request).mockClear();
+      const result=await new RemoteRoomService(direct).update(remote.id,{name:'Editada depois de sair',description:'',kind:'screen'});
+      expect(result.name).toBe('Editada depois de sair');
+      expect(direct.getSnapshot().rooms.find(r=>r.id===remote.id)?.name).toBe('Editada depois de sair');
+      expect(remote.client.request).not.toHaveBeenCalled();expect(direct.getSnapshot().joinedRoomIds).toEqual([]);
+    } finally {direct.close();}
   });
 
   it('admits normalized short codes and applies the native membership proof', async () => {

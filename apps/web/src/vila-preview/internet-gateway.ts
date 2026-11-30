@@ -4,7 +4,7 @@ import { normalizeRoomCode, RoomError } from './rooms';
 
 export const STUN_ONLY_ICE_SERVERS: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 
-type GatewayBridge = Required<Pick<DirectBridge, 'internetInfo' | 'connectInternet' | 'resumeLocalRoom'>>;
+type GatewayBridge = Required<Pick<DirectBridge, 'internetInfo' | 'connectInternet' | 'resumeLocalRoom' | 'resumeExistingRoom'>> & Pick<DirectBridge,'disconnectInvite'>;
 type Metadata = { v: 1; kind: 'room' | 'identity'; code?: string; roomId?: string };
 type Socket = Pick<WebSocket, 'addEventListener' | 'bufferedAmount' | 'close' | 'readyState' | 'send'>;
 export type InternetGatewayOptions = {
@@ -129,12 +129,14 @@ export class InternetGateway {
     if (!this.identity) this.identity = this.registration(identityId(info.fingerprint));
     if (this.identity.id !== identityId(info.fingerprint)) throw new RegistrationError('protocol');
     const identity = this.register(this.identity);
-    const serving = new Set(info.rooms.filter(room => room.serving).map(room => room.roomId));
+    const serving = new Set(info.rooms.filter(room => room.serving || room.eligible === true).map(room => room.roomId));
     for (const [id, slot] of this.rooms) {
-      if (!serving.has(id) && !slot.claiming && (slot.claimUntil ?? 0) <= Date.now()) this.dropRoom(id);
+      if (serving.has(id) || slot.claiming) continue;
+      const room = info.rooms.find(room => room.roomId === id);
+      if (!room || room.eligible === false || (slot.claimUntil ?? 0) <= Date.now()) this.dropRoom(id);
     }
     for (const room of info.rooms) {
-      if (room.serving && roomCodePattern.test(room.code)) {
+      if ((room.serving || room.eligible === true) && roomCodePattern.test(room.code)) {
         const slot = this.roomRegistration(room.roomId, room.code);
         slot.claimUntil = undefined;
         void this.register(slot).catch(() => {});
@@ -151,10 +153,27 @@ export class InternetGateway {
   async publishRoom(roomId: string, code: string) {
     await this.ensureOnline();
     const info = await this.refresh();
-    if (!info.rooms.some(room => room.roomId === roomId && room.code === code && room.serving)) {
-      throw new RoomError('DIRECT_CONNECTION', 'Entre na sala para disponibilizar o código de convite.');
+    if (!info.rooms.some(room => room.roomId === roomId && room.code === code && (room.serving || room.eligible === true))) {
+      await this.verifyPublishedRoom(roomId,code);
+      return;
     }
-    await this.register(this.roomRegistration(roomId, code));
+    const slot=this.roomRegistration(roomId,code);
+    if(slot.error?.reason==='unavailable-id')slot.retryAt=0;
+    try {
+      await this.register(slot);
+    } catch (error) {
+      if (!(error instanceof RegistrationError && error.reason === 'unavailable-id')) throw error;
+      await this.verifyPublishedRoom(roomId,code);
+    }
+  }
+
+  private async verifyPublishedRoom(roomId:string,code:string){
+    const route=await this.bridge.connectInternet({roomId,code});
+    try{
+      if(route.roomId!==roomId||route.code!==code)throw new RoomError('PROTOCOL','O encontro respondeu com outra sala.');
+    }finally{
+      await this.bridge.disconnectInvite?.(route.config.accessKey);
+    }
   }
 
   resumeSavedRoom(roomId: string, code: string) {
@@ -166,14 +185,48 @@ export class InternetGateway {
   }
 
   private async resume(roomId: string, code: string) {
+    if (this.closed) throw new RegistrationError('closed');
+    this.start();
+    const eligible = (info:DirectInternetInfo) => info.rooms.some(room => room.roomId === roomId && room.code === code && (room.serving || room.eligible === true));
+    let existing:Awaited<ReturnType<GatewayBridge['resumeExistingRoom']>>=null;
+    let strictFailure:unknown;
+    try {
+      existing=await this.bridge.resumeExistingRoom(roomId);
+    } catch (error) {
+      if(this.closed)throw error;
+      strictFailure=error;
+    }
+    if(existing){
+      const slot=this.rooms.get(roomId);
+      if(slot)void this.refresh().then(info=>{if(this.rooms.get(roomId)===slot&&!eligible(info))this.dropRoom(roomId);}).catch(()=>{});
+      const fingerprint=existing.config.profileScope?.split('.')[2];
+      const contested=fingerprint && this.identity?.id===identityId(fingerprint) && slot?.error?.reason==='unavailable-id';
+      if(!this.closed&&!contested)return existing;
+      // The public holder can know an active successor missing from our saved contacts.
+      await this.bridge.disconnectInvite?.(existing.config.accessKey);
+      if(this.closed)throw new RegistrationError('closed');
+    }
     await this.ensureOnline();
+    const registered=this.rooms.get(roomId);
+    if(!strictFailure && registered?.registered && registered.code===code && registered.peer?.open && !registered.peer.disconnected){
+      return this.bridge.resumeLocalRoom(roomId);
+    }
     try {
       return await this.bridge.connectInternet({ roomId, code });
     } catch (error) {
       if (this.closed || !peerUnavailable(error)) throw error;
+      if (strictFailure) throw strictFailure;
     }
 
+    if (!eligible(await this.refresh())) {
+      this.dropRoom(roomId);
+      const route=await this.bridge.resumeExistingRoom(roomId);
+      if(route)return route;
+      if(!eligible(await this.refresh()))throw new RoomError('UNAVAILABLE','O coordenador da sala ainda não está disponível.');
+    }
     const slot = this.roomRegistration(roomId, code);
+    // A fresh authenticated discovery just proved the public claim absent.
+    if(slot.error?.reason === 'unavailable-id')slot.retryAt=0;
     slot.claiming = true;
     try {
       await this.register(slot);

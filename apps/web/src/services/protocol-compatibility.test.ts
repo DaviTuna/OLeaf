@@ -24,7 +24,9 @@ describe("negociação de versão P2P", () => {
   });
 
   it("permite versões menores diferentes quando os protocolos são compatíveis", () => {
-    const remote = { ...LOCAL_RISK_CAPABILITIES, appVersion: "0.4.0", client: "0.4.0" };
+    const [major, minor] = LOCAL_RISK_CAPABILITIES.appVersion.split(".").map(Number);
+    const remoteVersion = major + "." + (minor! + 1) + ".0";
+    const remote = { ...LOCAL_RISK_CAPABILITIES, appVersion: remoteVersion, client: remoteVersion };
     expect(compatibleAppVersion(remote.appVersion)).toBe(true);
     expect(compatibleCallPeer(remote)).toBe(true);
     expect(compatibleChatPeer(remote)).toBe(true);

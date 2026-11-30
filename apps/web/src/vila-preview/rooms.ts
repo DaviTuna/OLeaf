@@ -1,3 +1,4 @@
+import {normalizeFraming,type ImageFraming} from "./room-image-crop";
 export type Person = {
   id?: string;
   name: string;
@@ -20,6 +21,7 @@ export type RoomVisualData = {
   banner?: string | null;
   imageId?: string;
   bannerId?: string;
+  bannerFraming?: ImageFraming;
 };
 export function readRoomVisualData(value: unknown): RoomVisualData {
   if (!value || typeof value !== "object") return {};
@@ -29,10 +31,11 @@ export function readRoomVisualData(value: unknown): RoomVisualData {
   for (const key of ["image", "banner"] as const) {
     const data = v[key];
     if(data === null) result[key] = null;
-    if (typeof data === "string" && data.length <= (key === "image" ? 44000 : 77000) && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data)) result[key] = data;
+    if (typeof data === "string" && data.length <= (key === "image" ? 44000 : 524328) && /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data)) result[key] = data;
     const id = v[key + "Id" as "imageId" | "bannerId"];
     if (typeof id === "string" && /^[a-f0-9]{64}$/.test(id)) result[key + "Id" as "imageId" | "bannerId"] = id;
   }
+  if(v.bannerFraming&&typeof v.bannerFraming==="object")result.bannerFraming=normalizeFraming(v.bannerFraming);
   return result;
 }
 export type RoomInput = {

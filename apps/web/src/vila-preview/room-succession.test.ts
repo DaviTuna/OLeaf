@@ -15,6 +15,33 @@ function setup(){
  const manager=new RoomSuccession({bridge,context:()=>context,needsRecovery:recover});return {client,context,bridge,recover,manager};
 }
 describe('room succession preparation',()=>{
+ it('keeps one bounded retry across six failures and cancels pending retries on leave',async()=>{
+  vi.useFakeTimers();const f=setup();try{
+   const s=state();
+   for(let i=0;i<6;i++)f.bridge.prepareSuccession.mockRejectedValueOnce(new Error('Temporary IPC failure'));
+   f.manager.observe(f.client,s);await f.manager.settled('room');
+   for(const delay of [1000,2000,4000,8000,15000,15000]){
+    expect(vi.getTimerCount()).toBe(1);await vi.advanceTimersByTimeAsync(delay);
+   }
+   expect(f.bridge.prepareSuccession).toHaveBeenCalledTimes(7);expect(vi.getTimerCount()).toBe(0);
+   f.bridge.prepareSuccession.mockRejectedValueOnce(new Error('Temporary IPC failure'));
+   f.manager.observe(f.client,{...s,stateId:'e'.repeat(64)});await f.manager.settled('room');
+   expect(vi.getTimerCount()).toBe(1);f.context.joined=false;f.manager.stop('room');expect(vi.getTimerCount()).toBe(0);
+  }finally{f.manager.close();vi.useRealTimers();}
+ });
+ it('does not migrate a healthy native host merely because its coordinator left the participant list',async()=>{
+  const f=setup();try{f.manager.observe(f.client,state());await f.manager.settled('room');expect(f.recover).not.toHaveBeenCalled();}finally{f.manager.close();}
+ });
+ it('retries transient preparation failure without requiring a different room checkpoint',async()=>{
+  vi.useFakeTimers();const f=setup();try{
+   f.bridge.prepareSuccession.mockRejectedValueOnce(new Error('Temporary IPC failure'));
+   f.manager.observe(f.client,state());await f.manager.settled('room');
+   expect(f.client.request).not.toHaveBeenCalledWith('successionReady',expect.anything());
+   await vi.advanceTimersByTimeAsync(1100);await f.manager.settled('room');
+   expect(f.bridge.prepareSuccession).toHaveBeenCalledTimes(2);
+   expect(f.client.request).toHaveBeenCalledWith('successionReady',expect.objectContaining({roomId:'room'}));
+  }finally{f.manager.close();vi.useRealTimers();}
+ });
  it('prepares the authenticated room once despite candidate-only broadcasts and announces readiness',async()=>{
   const f=setup();f.manager.observe(f.client,state());await f.manager.settled('room');
   expect(f.bridge.prepareSuccession).toHaveBeenCalledOnce();expect(f.client.getSessionProof).toHaveBeenCalledWith('room');

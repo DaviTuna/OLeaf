@@ -1,8 +1,23 @@
 // Accent algorithm adapted from Vila / BV Task Assist (MIT). See VILA_ATTRIBUTION.md.
-export type Theme = "dark" | "ultra" | "light" | "system";
-export type ResolvedTheme = Exclude<Theme, "system">;
+import {firstUseComplete} from "./first-use";
+export type Theme = "dark" | "ultra" | "light" | "secret";
+export type ResolvedTheme = Theme;
+export const environments = [
+  {id:"forest", label:"Floresta", color:"Verde", accent:null},
+  {id:"sea", label:"Mar", color:"Azul", accent:"#5895F8"},
+  {id:"reef", label:"Subaquático", color:"Turquesa", accent:"#24C2B8"},
+  {id:"desert", label:"Deserto", color:"Laranja", accent:"#F6A567"},
+  {id:"volcano", label:"Vulcânico", color:"Vermelho", accent:"#F0525A"},
+  {id:"enchanted", label:"Floresta encantada", color:"Roxo", accent:"#A681F8"},
+  {id:"candy", label:"Reino Doce", color:"Rosa", accent:"#F48AC5"},
+  {id:"space", label:"Espaço", color:"Preto", accent:"#000000"},
+] as const;
+export type Environment = typeof environments[number]["id"];
 export type Preferences = {
   theme: Theme;
+  environment: Environment;
+  secretUnlocked: boolean;
+  secretVariant: "grove" | "flat";
   accent: string | null;
   animations: boolean;
   sounds: boolean;
@@ -12,6 +27,9 @@ export type Preferences = {
 export const preferenceKey = "vila.communication.preview.preferences.v1";
 export const defaultPreferences: Preferences = {
   theme: "dark",
+  environment: "forest",
+  secretUnlocked: false,
+  secretVariant: "grove",
   accent: null,
   animations: true,
   sounds: true,
@@ -34,15 +52,23 @@ export function normalizeHex(value: unknown): string | null {
 export function normalizePreferences(value: unknown): Preferences {
   if (!value || typeof value !== "object") return { ...defaultPreferences };
   const p = value as Record<string, unknown>;
+  const secretUnlocked = p.secretUnlocked === true;
+  const accent = normalizeHex(p.accent);
+  const savedEnvironment = environments.find(env => env.id === p.environment);
+  // Black was never a preset before environments were introduced.
+  const legacyEnvironment = environments.find(env => env.id !== "space" && env.accent === accent);
   return {
     theme:
-      p.theme === "light" || p.theme === "system" || p.theme === "ultra"
+      p.theme === "light" || p.theme === "ultra" || (p.theme === "secret" && secretUnlocked)
         ? p.theme
         : "dark",
+    secretUnlocked,
+    secretVariant: secretUnlocked && p.secretVariant === "flat" ? "flat" : "grove",
+    environment: savedEnvironment?.id ?? legacyEnvironment?.id ?? "forest",
     sounds: typeof p.sounds === "boolean" ? p.sounds : true,
     showStats: p.showStats === true,
     showSelfPreview: p.showSelfPreview !== false,
-    accent: normalizeHex(p.accent),
+    accent,
     animations: typeof p.animations === "boolean" ? p.animations : true,
   };
 }
@@ -56,6 +82,10 @@ export function loadPreferences(
   } catch {
     return { ...defaultPreferences };
   }
+}
+export function loadStartupPreferences(storage:Pick<Storage,"getItem">):Preferences {
+  const saved=loadPreferences(storage);
+  return firstUseComplete(storage)?saved:{...saved,theme:"dark",environment:"forest",accent:null};
 }
 export function savePreferences(
   storage: Pick<Storage, "setItem">,
@@ -102,9 +132,9 @@ function mix(a: string, b: string, t: number): string {
   );
 }
 export function makeAccentPalette(choice: string | null, theme: ResolvedTheme) {
-  if (theme === "ultra") theme = "dark";
+  if (theme !== "light") theme = "dark";
   const base =
-    normalizeHex(choice) ?? (theme === "dark" ? "#F0525A" : "#B92336");
+    normalizeHex(choice) ?? (theme === "dark" ? "#7ED491" : "#257A44");
   const surface = theme === "dark" ? "#1E1E22" : "#E6E3DC";
   const edge = theme === "dark" ? "#FFFFFF" : "#000000";
   let color = base;
@@ -129,4 +159,52 @@ export function makeAccentPalette(choice: string | null, theme: ResolvedTheme) {
     soft: color + (theme === "dark" ? "1F" : "1A"),
     line: color + "59",
   };
+}
+
+export function selectEnvironment(preferences: Preferences, id: Environment): Preferences {
+  const environment = environments.find(env => env.id === id)!;
+  return { ...preferences, theme:"dark", environment:id, accent:environment.accent };
+}
+
+export function selectTheme(preferences: Preferences, theme: Theme): Preferences {
+  if (theme === "secret") {
+    if (!preferences.secretUnlocked) return preferences;
+    if (preferences.theme === "secret") {
+      return { ...preferences, secretVariant: preferences.secretVariant === "grove" ? "flat" : "grove" };
+    }
+  }
+  return { ...preferences, theme };
+}
+
+export function unlockSecret(preferences: Preferences): Preferences {
+  return { ...preferences, theme:"secret", secretUnlocked:true };
+}
+
+export function getAppearance(preferences: Preferences, accentOverride?: string | null) {
+  const theme = preferences.theme;
+  if (theme === "secret" && preferences.secretUnlocked) return makeAccentPalette("#EBC469", "dark");
+  const accent = accentOverride === undefined ? preferences.accent : accentOverride;
+  const silver = theme === "dark" && preferences.environment === "space" && accent === "#000000";
+  return makeAccentPalette(silver ? "#BEC9E3" : accent, theme);
+}
+
+export function applyAppearance(preferences: Preferences, accentOverride?: string | null): Theme {
+  const root = document.documentElement;
+  const theme = preferences.theme === "secret" && !preferences.secretUnlocked ? "dark" : preferences.theme;
+  const changed = root.dataset.theme !== theme || root.dataset.environment !== preferences.environment ||
+    root.dataset.secretVariant !== preferences.secretVariant;
+  if (changed && root.dataset.environment) {
+    if (preferences.animations && !document.hidden && document.hasFocus()) {
+      root.dataset.sceneTransition = root.dataset.sceneTransition === "a" ? "b" : "a";
+    } else delete root.dataset.sceneTransition;
+  }
+  root.dataset.theme = theme;
+  root.dataset.environment = preferences.environment;
+  root.dataset.secretVariant = preferences.secretVariant;
+  const palette = getAppearance(preferences, accentOverride);
+  for (const [key, value] of Object.entries({
+    "--gold": palette.color, "--gold-hover": palette.hover, "--gold-soft": palette.soft,
+    "--gold-line": palette.line, "--on-gold": palette.ink,
+  })) root.style.setProperty(key, value);
+  return theme;
 }

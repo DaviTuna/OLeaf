@@ -1,9 +1,9 @@
 /* OLeaf: low-cost compositor motion, adaptive single-scroll panels. */
 :root {
-  --gold: #f0525a;
-  --gold-hover: #f7757b;
-  --gold-soft: #f0525a1f;
-  --gold-line: #f0525a59;
+  --gold: #7ed491;
+  --gold-hover: #9ae4ab;
+  --gold-soft: #7ed4911f;
+  --gold-line: #7ed49159;
   --on-gold: #101014;
 }
 :root[data-theme="ultra"] {

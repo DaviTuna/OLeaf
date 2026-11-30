@@ -52,17 +52,19 @@ class TestPeer extends EventEmitter {
   destroy = vi.fn(() => { this.destroyed = true; this.emit('close'); });
 }
 
-function setup(serving = false) {
+function setup(serving = false, eligible = false) {
   const sockets: TestSocket[] = [];
   const peers = new Map<string, TestPeer>();
-  const publication = { roomId, code, serving };
+  const publication = { roomId, code, serving, eligible };
   const info = { url: 'ws://127.0.0.1:3300/peer-tunnel', key: 'capability', fingerprint, rooms: [publication] };
   const result = { config: { signalUrl: 'ws://127.0.0.1:3300/signal', accessKey: 'key' }, roomId, code, invitation: 'OLEAF1.native', resumeProof: 'proof' };
   let collision = false;
   const native = {
     internetInfo: vi.fn(async () => info),
     connectInternet: vi.fn(async (_input: { code: string; roomId?: string }) => result),
+    resumeExistingRoom: vi.fn(async (_roomId: string):Promise<typeof result|null> => null),
     resumeLocalRoom: vi.fn(async (_roomId: string) => { publication.serving = true; return result; }),
+    disconnectInvite: vi.fn(async (_accessKey: string) => {}),
   };
   const createPeer = vi.fn((id: string, _options: Parameters<NonNullable<InternetGatewayOptions['createPeer']>>[1]) => {
     const peer = new TestPeer(id);
@@ -80,13 +82,35 @@ function setup(serving = false) {
     queueMicrotask(() => { socket.open(); socket.receive({ op: 'welcome' }); });
     return socket;
   } });
-  return { gateway, peers, sockets, createPeer, native, result, occupyRoom: () => { collision = true; } };
+  return { gateway, peers, sockets, createPeer, native, result, publication, occupyRoom: () => { collision = true; } };
 }
 
 describe('native internet gateway', () => {
   const fixtures: ReturnType<typeof setup>[] = [];
-  function fixture(serving?: boolean) { const next = setup(serving); fixtures.push(next); return next; }
+  function fixture(serving?: boolean, eligible?: boolean) { const next = setup(serving, eligible); fixtures.push(next); return next; }
   afterEach(() => { fixtures.splice(0).forEach(({ gateway }) => gateway.close()); vi.useRealTimers(); });
+
+  it('publishes an eligible saved room without joining or creating a participant session', async () => {
+    const {gateway,native,peers}=fixture(false,true);
+    await expect(gateway.publishRoom(roomId,code)).resolves.toBeUndefined();
+    expect(peers.get(roomPeer)?.open).toBe(true);
+    expect(native.resumeLocalRoom).not.toHaveBeenCalled();
+    expect(native.connectInternet).not.toHaveBeenCalled();
+  });
+  it('retains the public room claim when its last participant leaves', async () => {
+    const {gateway,peers,publication}=fixture(true,true);
+    await gateway.publishRoom(roomId,code);
+    const registered=peers.get(roomPeer)!;publication.serving=false;
+    await gateway.ensureOnline();
+    expect(registered.destroy).not.toHaveBeenCalled();
+  });
+  it('validates the same room through an existing host when another eligible copy owns the claim', async () => {
+    const {gateway,native,occupyRoom,result}=fixture(false,true);occupyRoom();
+    await expect(gateway.publishRoom(roomId,code)).resolves.toBeUndefined();
+    expect(native.connectInternet).toHaveBeenCalledWith({roomId,code});
+    expect(native.disconnectInvite).toHaveBeenCalledWith(result.config.accessKey);
+    expect(native.resumeLocalRoom).not.toHaveBeenCalled();
+  });
 
   it('authenticates one loopback session and publishes deterministic IDs with STUN only', async () => {
     const { gateway, sockets, createPeer } = fixture(true);
@@ -229,18 +253,18 @@ describe('native internet gateway', () => {
     expect(peer.connections[1]!.close).not.toHaveBeenCalled();
   });
 
-  it('claims a saved room after explicit absence and invokes native local resume after winning', async () => {
-    const { gateway, native, peers, result } = fixture();
+  it('uses the won public claim to resume without dialing its own alias', async () => {
+    const { gateway, native, peers, result } = fixture(false,true);
     native.connectInternet.mockRejectedValueOnce(new Error('Coordinator offline [peer-unavailable]'));
     native.resumeLocalRoom.mockImplementationOnce(async () => { expect(peers.get(roomPeer)?.open).toBe(true); return result; });
     await expect(gateway.resumeSavedRoom(roomId, code)).resolves.toEqual(result);
-    expect(native.connectInternet).toHaveBeenCalledWith({ roomId, code });
+    expect(native.connectInternet).not.toHaveBeenCalled();
     expect(native.resumeLocalRoom).toHaveBeenCalledWith(roomId);
   });
 
   it('keeps a claimed room registered while its first member joins the restored coordinator', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
-    const { gateway, native, peers, result } = fixture();
+    const { gateway, native, peers, result } = fixture(false,true);
     native.connectInternet.mockRejectedValueOnce(new Error('Coordinator offline [peer-unavailable]'));
     native.resumeLocalRoom.mockResolvedValueOnce(result);
     await gateway.resumeSavedRoom(roomId, code);
@@ -249,15 +273,40 @@ describe('native internet gateway', () => {
   });
 
   it('uses the deterministic room coordinator when another member wins the claim', async () => {
-    const { gateway, native, result, createPeer, occupyRoom } = fixture();
+    const { gateway, native, result, createPeer, occupyRoom, publication } = fixture();
     occupyRoom();
-    native.connectInternet.mockRejectedValueOnce(new Error('Coordinator offline [peer-unavailable]'));
+    native.connectInternet.mockImplementationOnce(async () => {
+      publication.eligible = true;
+      throw new Error('Coordinator offline [peer-unavailable]');
+    });
     await expect(gateway.resumeSavedRoom(roomId, code)).resolves.toEqual(result);
     expect(native.connectInternet).toHaveBeenCalledTimes(2);
     expect(native.resumeLocalRoom).not.toHaveBeenCalled();
     expect(createPeer.mock.calls.map(([id]) => id)).toEqual([nodeId, roomPeer]);
   });
 
+  it('resumes through the known native coordinator without claiming the free alias when ineligible',async()=>{
+    const {gateway,native,result,createPeer}=fixture(false,false);
+    native.resumeExistingRoom.mockResolvedValueOnce(result);
+    native.connectInternet.mockRejectedValueOnce(new Error('No public alias [peer-unavailable]'));
+    await expect(gateway.resumeSavedRoom(roomId,code)).resolves.toEqual(result);
+    expect(native.resumeExistingRoom).toHaveBeenCalledWith(roomId);
+    expect(native.resumeLocalRoom).not.toHaveBeenCalled();
+    expect(native.connectInternet).not.toHaveBeenCalled();
+    await vi.waitFor(()=>expect(createPeer.mock.calls.map(([id])=>id)).toEqual([nodeId]));
+  });
+  it('releases a recent claim when native eligibility moves to another coordinator',async()=>{
+    const {gateway,native,result,createPeer,peers,publication}=fixture(false,true);
+    native.connectInternet.mockRejectedValue(new Error('No public alias [peer-unavailable]'));
+    native.resumeLocalRoom.mockResolvedValue(result);
+    await gateway.resumeSavedRoom(roomId,code);
+    const previous=peers.get(roomPeer)!;
+    publication.eligible=false;
+    native.resumeExistingRoom.mockResolvedValueOnce(result);
+    await expect(gateway.resumeSavedRoom(roomId,code)).resolves.toEqual(result);
+    await vi.waitFor(()=>expect(previous.destroy).toHaveBeenCalledOnce());
+    expect(createPeer.mock.calls.map(([id])=>id)).toEqual([nodeId,roomPeer]);
+  });
   it.each(['Signaling unavailable', 'WebRTC negotiation timed out'])('preserves the saved room on %s', async (error) => {
     const { gateway, native, createPeer } = fixture();
     native.connectInternet.mockRejectedValueOnce(new Error(error));

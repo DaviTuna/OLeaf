@@ -1,4 +1,5 @@
 import { resolutions, normalizeQuality, type Quality } from "./quality";
+import {Check} from "lucide-react";
 export function QualityControls({
   value,
   onChange,
@@ -23,6 +24,7 @@ export function QualityControls({
               onClick={() => change({ resolution: r.height })}
             >
               {r.label}
+              {value.resolution===r.height&&<Check size={14} data-quality-check aria-hidden="true"/>}
             </button>
           ))}
         </div>
@@ -38,6 +40,7 @@ export function QualityControls({
               onClick={() => change({ fps })}
             >
               {fps} FPS
+              {value.fps===fps&&<Check size={14} data-quality-check aria-hidden="true"/>}
             </button>
           ))}
         </div>

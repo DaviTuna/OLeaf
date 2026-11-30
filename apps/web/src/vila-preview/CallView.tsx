@@ -1,3 +1,4 @@
+import {RoomBanner} from "./RoomBanner";
 import {
   ArrowLeft,
   Camera,
@@ -15,6 +16,8 @@ import {
   ChevronDown,
   Volume2,
   VolumeX,
+  UsersRound,
+  RefreshCw,
 } from "lucide-react";
 import {
   useEffect,
@@ -28,6 +31,7 @@ import {
 import { Avatar } from "./components";
 import {RoomVisual} from "./RoomVisual";
 import {roomAccentStyle} from "./room-personalization";
+import {useLayoutMotion} from './layout-motion';
 import type { Room } from "./rooms";
 import type { CaptureSnapshot } from "./capture-session";
 import type { PeerSnapshot } from "./peer-session";
@@ -63,6 +67,7 @@ export function CallView({
   roomBusy,
   media,
   onRetryMedia,
+  onRetryCoordination,
   onDiagnose,
   networkStatus,
   cameraStream,
@@ -92,6 +97,7 @@ export function CallView({
   roomBusy: boolean;
   media?: PeerSnapshot;
   onRetryMedia?(peerId?:string): Promise<void>;
+  onRetryCoordination?(): Promise<void>;
   onDiagnose?(): Promise<unknown>;
   networkStatus?: string;
   onInvite(e: MouseEvent<HTMLButtonElement>): void;
@@ -146,6 +152,7 @@ export function CallView({
     getSnapshot,
   );
   const stage = useRef<HTMLDivElement>(null);
+  const membersRef = useRef<HTMLElement>(null);
   const [controlsActive,setControlsActive]=useState(false);
   const [keyboardControls,setKeyboardControls]=useState(false);
   const activityTimer=useRef<ReturnType<typeof setTimeout>|null>(null);
@@ -204,13 +211,14 @@ export function CallView({
       ]
     : [];
   const stopped = (id: string) => media?.stoppedIds?.includes(id) ?? false;
+  const bannerIdle = !items.some(item=>!stopped(item.id) && miniId!==item.id);
+  const presenceKnown = !room?.connectionError && (!networkStatus || networkStatus==='connected');
   const idlePeople=joined ? (room?.people ?? []).filter(p=>
     !(p.id===selfId ? capture.stream || cameraStream : media?.shares.some(s=>s.peerId===p.id && (!s.roomId||s.roomId===room?.id)))
   ) : [];
   const selectedPerson=idlePeople.find(p=>'person:'+p.id===watching);
   const selected = selectedPerson ? undefined : items.find((i) => i.id === watching) ?? items[0];
   const hiddenThumbnails = hiddenByRoom.get(room?.id ?? "");
-  const stripItems=items.filter(i=>i.id!==selected?.id && !hiddenThumbnails?.has(i.id));
   const hiddenItems=items.filter(i=>hiddenThumbnails?.has(i.id));
   const thumbnailTarget=items.find(i=>i.id===thumbnailTargetId);
   const setThumbnailHidden=(id:string,hidden:boolean)=>{
@@ -223,6 +231,8 @@ export function CallView({
     stage.current?.querySelector<HTMLElement>('.o-video-tile')?.focus();
   };
   const grid = layout === "grid" || (layout === null && items.length + idlePeople.length > 1);
+  useLayoutMotion(stage,[room?.id,grid,watching,miniId,...items.map(i=>i.id),...idlePeople.map(p=>p.id)].join('|'),'.o-videos>[data-motion-id]');
+  useLayoutMotion(membersRef,[room?.id,...(room?.people??[]).map(p=>p.id)].join('|'),'[data-motion-id]');
   const playback = playbackState.levels[selected?.id ?? ""] ?? defaultPlayback;
   const focus = (item: PlayerItem) => {
     setWatching(item.id);
@@ -241,13 +251,18 @@ export function CallView({
     }
     rememberedSelection.current=selected?.id;
   },[capture.stream,selected?.id]);
+  const selectedSourceStillExpected = !!room && joined && watching.startsWith(room.id + ":") &&
+    (!presenceKnown || room.people.some(person =>
+      (person.sharing && watching === room.id + ":" + person.id + ":screen") ||
+      (person.cameraSharing && watching === room.id + ":" + person.id + ":camera")));
   useEffect(() => {
-    if (watching && !items.some((i) => i.id === watching) && !idlePeople.some(p=>'person:'+p.id===watching)) {
+    if (watching && !selectedSourceStillExpected &&
+        !items.some((i) => i.id === watching) && !idlePeople.some(p=>'person:'+p.id===watching)) {
       setWatching("");
       setLayout(null);
       if (room) selectionCache.delete(room.id);
     }
-  }, [items.map((i) => i.id).join("|"), idlePeople.map(p=>p.id).join('|'), watching, room?.id]);
+  }, [items.map((i) => i.id).join("|"), idlePeople.map(p=>p.id).join('|'), watching, room?.id, selectedSourceStillExpected]);
   useLayoutEffect(() => {
     const id =
       selected && !selected.local && !stopped(selected.id) && selected.id !== miniId
@@ -324,6 +339,8 @@ export function CallView({
         <div
           ref={stage}
           className="o-stage"
+          data-banner-idle={bannerIdle && !!room.visual?.banner}
+          style={roomAccentStyle(room.visual)}
           data-menu-open={!!menu || cameraOptionsOpen}
           data-camera-options-open={cameraOptionsOpen}
           data-controls-active={controlsActive || keyboardControls}
@@ -351,7 +368,12 @@ export function CallView({
           onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))setKeyboardControls(false);}}
           tabIndex={-1}
         >
-          {joined&&room.connectionError&&<div className="o-coordination-status" role="status"><span>{room.connectionError}</span>{!room.connectionError.startsWith('Transferindo')&&<button type="button" className="btn ghost sm" onClick={()=>void onRetryMedia?.().catch(()=>setError('Não foi possível retomar a coordenação.'))}>Tentar novamente</button>}</div>}
+          {bannerIdle && room.visual?.banner && <div className="o-room-backdrop" aria-hidden="true"><RoomBanner visual={room.visual}/></div>}
+          {joined && room.connectionError && <div className="o-coordination-status" role="status">
+            <span>{room.connectionError}</span>
+            {onRetryCoordination && !room.connectionError.startsWith("Transferindo") &&
+              <button type="button" className="btn ghost sm" onClick={() => void onRetryCoordination().catch(() => setError("Não foi possível retomar a coordenação."))}>Tentar novamente</button>}
+          </div>}
           {showStats && selected && <div className="o-stage-info" aria-label="Estatísticas do vídeo selecionado">
             <span>
               {size}
@@ -367,9 +389,13 @@ export function CallView({
           {items.length || (joined && room.people.length) ? (
             <>
               <div className={"o-videos " + (grid ? "grid" : "focus")}>
-                {(grid ? items : selected ? [selected] : []).map((item) => (
+                {items.map((item) => (
                   <div
                     key={item.id}
+                    data-motion-id={item.id}
+                    data-source-id={item.id}
+                    data-thumbnail={!grid && item.id!==selected?.id}
+                    hidden={!grid && item.id!==selected?.id && !!hiddenThumbnails?.has(item.id)}
                     role="group"
                     aria-keyshortcuts="Enter Space"
                     tabIndex={0}
@@ -380,21 +406,25 @@ export function CallView({
                         (e.key === "Enter" || e.key === " ")
                       ) {
                         e.preventDefault();
-                        if (grid) focus(item);
+                        if (grid || item.id!==selected?.id) focus(item);
                         else setLayout("grid");
                       }
                     }}
                     className={
                       "o-video-tile " +
-                      (item.id === selected?.id ? "chosen" : "")
+                      (item.id === selected?.id ? "chosen" : !grid ? "o-inline-preview o-stream-preview" : "")
                     }
                     onClick={() => {
-                      if (grid) focus(item);
+                      if (grid || item.id!==selected?.id) focus(item);
                       else setLayout("grid");
                     }}
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      if(!grid && item.id!==selected?.id){
+                        const rect=stage.current!.getBoundingClientRect();
+                        setThumbnailTargetId(item.id);setPoint({x:Math.max(8,e.clientX-rect.left),y:Math.max(36,e.clientY-rect.top)});setMenu('thumbnail');return;
+                      }
                       e.currentTarget.focus({preventScroll: true});
                       setWatching(item.id);
                       setMenu("source");
@@ -438,6 +468,7 @@ export function CallView({
                           local={item.local}
                           muted={item.id !== selected?.id || playback.muted}
                           volume={playback.volume}
+                          visible={grid || item.id===selected?.id || !hiddenThumbnails?.has(item.id)}
                           onSize={
                             showStats && item.id === selected?.id ? setSize : undefined
                           }
@@ -454,65 +485,22 @@ export function CallView({
                       mini={() => onMini?.(item)}
                       fullscreen={() => { focus(item); fullscreen(); }}
                     />
+                    {!grid && item.id!==selected?.id && <button type="button" className="o-hide-self-preview" aria-label={'Ocultar miniatura: '+item.label} title="Ocultar miniatura" onClick={e=>{e.stopPropagation();setThumbnailHidden(item.id,true);}}><EyeOff size={15}/></button>}
                   </div>
                 ))}
-                {(grid || !selected) && idlePeople.filter(p=>grid || !selectedPerson || p.id===selectedPerson.id).map(p=><button type="button" className="o-person-tile" key={'person:'+p.id} aria-label={'Destacar '+p.name}
+                {(grid || !selected) && idlePeople.filter(p=>grid || !selectedPerson || p.id===selectedPerson.id).map(p=><button type="button" data-motion-id={'person:'+p.id} className="o-person-tile" key={'person:'+p.id} aria-label={'Destacar '+p.name}
                   onClick={()=>{if(!grid && selectedPerson?.id===p.id)setLayout('grid');else {setWatching('person:'+p.id);setLayout('focus');}}}>
                   <Avatar person={p}/><strong>{p.id===selfId?'Você':p.name}</strong><small>Na sala</small>
                 </button>)}
               </div>
-              {!grid && stripItems.length > 0 && (
-                <div
-                  className="o-stream-strip"
-                  aria-label="Outras transmissões"
-                >
-                  {stripItems
-                    .map((item) => (
-                      <div className="o-stream-preview" data-source-id={item.id} key={item.id}
-                        onContextMenu={e=>{
-                          e.preventDefault();
-                          e.stopPropagation();
-                          const rect=stage.current!.getBoundingClientRect();
-                          setThumbnailTargetId(item.id);
-                          setPoint({x:Math.max(8,e.clientX-rect.left),y:Math.max(36,e.clientY-rect.top)});
-                          setMenu('thumbnail');
-                        }}>
-                      <button
-                        onClick={() => focus(item)}
-                        title={item.label}
-                      >
-                        {!stopped(item.id) && miniId !== item.id && <VideoSurface
-                          stream={item.stream}
-                          local={item.local}
-                          muted
-                          volume={0}
-                        />}
-                        <span className="sr-only">{item.label}</span>
-                      </button>
-                      <SourceOwner item={item} room={room} />
-                      <button type="button" className="o-hide-self-preview"
-                        aria-label={'Ocultar miniatura: '+item.label} title="Ocultar miniatura"
-                        onClick={e=>{e.stopPropagation();setThumbnailHidden(item.id,true);}}>
-                        <EyeOff size={15}/>
-                      </button>
-                      </div>
-                    ))}
-                </div>
-              )}
             </>
           ) : (
             <div className={"o-stage-empty"+(!joined?" o-room-preview":"")} style={!joined?roomAccentStyle(room.visual):undefined}>
-              {!joined && room.visual?.banner && <img className="o-preview-banner" src={room.visual.banner} alt="Banner da sala"/>}
               <span className="o-empty-symbol">
                 {joined ? <MonitorUp size={36} /> : <RoomVisual kind={room.kind} visual={room.visual}/>}
               </span>
-              {!joined && <span className="v-eyebrow">Prévia da sala</span>}
               <h2>{joined ? "O que vamos compartilhar?" : room.name}</h2>
-              <p>
-                {joined
-                  ? "Uma tela, uma câmera, um momento juntos."
-                  : room.description || "Veja quem está por aqui e entre quando quiser."}
-              </p>
+              {(joined || room.description) && <p>{joined ? "Uma tela, uma câmera, um momento juntos." : room.description}</p>}
               {!joined && room.connectionError && <p role="status" className="of-asset-error">{room.connectionError}</p>}
               {!joined && room.assetError && <p role="status" className="of-asset-error">{room.assetError}<button type="button" onClick={onRetryAssets}>Tentar novamente</button></p>}
               <button
@@ -624,7 +612,7 @@ export function CallView({
                       );
                     }}
                   >
-                    Reconectar mídia
+                    <RefreshCw size={18}/> Reconectar mídia
                   </button>
                   <details
                     onToggle={(e) => {
@@ -639,7 +627,7 @@ export function CallView({
                           requested:i.id==='local-screen'?capture.quality:undefined};})),
                       ]}/>}
                   </details>
-                  <small>
+                  <small className="o-menu-connection" data-connected={networkStatus==="connected"}>
                     {networkStatus === "connected"
                       ? "Conexão ativa"
                       : "Conexão local"}
@@ -721,13 +709,13 @@ export function CallView({
             <div className="o-stage-error" role="alert">{error || capture.error || media?.errorsByRoom?.[room.id]}</div>
           )}
         </div>
-        <aside className="v-call-members">
+        <aside ref={membersRef} className="v-call-members">
           <div className="v-section-label">
             <span>Participantes</span>
-            <span>{room.people.length}</span>
+            <span>{presenceKnown ? room.people.length : '—'}</span>
           </div>
           {room.people.map((person) => (
-            <div className="v-member" key={person.id ?? person.name}>
+            <div className="v-member" data-motion-id={person.id ?? person.name} key={person.id ?? person.name}>
               <Avatar person={person} />
               <span>
                 {person.name}
@@ -744,7 +732,7 @@ export function CallView({
             </div>
           ))}
           {!room.people.length && (
-            <p className="v-helper">A sala está disponível.</p>
+            <div className="o-members-empty" role="status"><UsersRound size={30}/><p>{presenceKnown ? 'Ninguém na sala agora' : 'Aguardando conexão'}</p></div>
           )}
         </aside>
       </div>
@@ -754,7 +742,7 @@ export function CallView({
 
 function SourceOwner({item, room}: {item: PlayerItem; room: Room}) {
   const person = item.ownerId ? room.people.find(p => p.id === item.ownerId) : undefined;
-  const name = person?.name || (item.local ? "Você" : item.ownerName?.trim() || "Participante");
+  const name = item.local ? "Você" : person?.name || item.ownerName?.trim() || "Participante";
   const owner = person ?? {
     name,
     initials: name.split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase(),
@@ -813,7 +801,7 @@ function SourceControls({item, room, selfId, viewers, stopped, full, mini, fulls
         <button className="btn ghost sm" onClick={() => setPlayback(item.id, {muted:!levels.muted})}>{levels.muted ? "Ouvir áudio" : "Silenciar"}</button>
       </> : <><strong>Quem está assistindo</strong>
         {room.people.filter(p => p.id && viewers.includes(p.id)).map(p => <div className="v-member" key={p.id}><Avatar person={p} small/>{p.name}{p.id === selfId && " (você)"}</div>)}
-        {!viewers.length && <small>Ninguém está assistindo.</small>}
+        {!viewers.length && <div className="o-menu-empty"><UsersRound size={31}/><small>Ninguém está assistindo.</small></div>}
       </>}
     </div>
   </div>;

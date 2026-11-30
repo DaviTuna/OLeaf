@@ -17,7 +17,7 @@ const defaultIceServers = [
 const maxConnections = 32;
 const maxRooms = 32;
 const maxSessions = 128;
-const maxPayload = 128 * 1024;
+const maxPayload = 2 * 1024 * 1024;
 const maxBufferedBytes = 2 * 1024 * 1024;
 const authTimeout = 6_000;
 const heartbeatInterval = 15_000;
@@ -81,7 +81,7 @@ function roomVisual(value) {
     result.icon = value.icon;
   }
   for (const key of ["image", "banner"]) if (value[key] !== undefined) {
-    const data = value[key], max = key === "image" ? 32*1024 : 56*1024;
+    const data = value[key], max = key === "image" ? 32*1024 : 384*1024;
     if (data === null) {result[key]=null;continue;}
     const match = typeof data === "string" && /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(data);
     requireValue(match && data.length <= Math.ceil(max/3)*4+40, "INVALID_VISUAL", "A imagem da sala é grande demais.");
@@ -93,6 +93,11 @@ function roomVisual(value) {
   for (const key of ["imageId", "bannerId"]) if(value[key] !== undefined) {
     requireValue(typeof value[key] === "string" && /^[a-f0-9]{64}$/.test(value[key]), "INVALID_VISUAL", "A referência da imagem é inválida.");
     result[key]=value[key];
+  }
+  if(value.bannerFraming!==undefined){
+    const f=value.bannerFraming;
+    requireValue(record(f)&&Object.keys(f).length===3&&["x","y","zoom"].every(key=>Number.isFinite(f[key]))&&f.x>=0&&f.x<=1&&f.y>=0&&f.y<=1&&f.zoom>=1&&f.zoom<=4,"INVALID_VISUAL","O enquadramento do banner é inválido.");
+    result.bannerFraming={x:f.x,y:f.y,zoom:f.zoom};
   }
   return result;
 }
@@ -197,7 +202,7 @@ function rateLimit(burst, refillPerSecond) {
   };
 }
 
-function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "127.0.0.1", port = 1471, storagePath, directMode = false, replica, onCheckpoint, onDeleted, signOwner } = {}) {
+function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "127.0.0.1", port = 1471, storagePath, directMode = false, persistentHost = false, replica, beforeMembership, canAdmitRoom, onCheckpoint, onDeleted, signOwner } = {}) {
   if (!validText(accessKey, 256) || !accessKey.trim()) throw new Error("Configure uma chave de acesso para o piloto.");
   if (!["127.0.0.1", "localhost", "::1"].includes(host) || !Number.isInteger(port) || port < 0 || port > 65535) {
     throw new Error("Configure um endereço de loopback e uma porta válidos.");
@@ -386,6 +391,7 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
   }
 
   function markViewers(room, changed) {
+    room.idleDelivery = undefined;
     for (const session of sessions.values()) {
       if (session.knownRooms.has(room.fields.id)) changed.add(session);
     }
@@ -402,15 +408,36 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
     if (!grant || grant.expiresAt <= Date.now()) return;
     const coordinatorId = room.coordinatorId ?? room.fields.ownerId;
     const entries = [...room.members];
-    if (!entries.some(m => m.identity.id === coordinatorId) && !replica?.durable) return;
+    const ownerSession = [...sessions.values()].find(s => !s.grant && s.socket?.readyState === WebSocket.OPEN &&
+      s.identity.id === room.fields.ownerId && s.knownRooms.has(roomId));
+    const idleOwner = ownerSession && !room.members.has(ownerSession);
+    if (!entries.some(m => m.identity.id === coordinatorId) && !idleOwner && !replica?.durable && !(persistentHost && [...(room.knownMembers?.values()??[])].some(m=>m.identity.id===coordinatorId))) return;
     const present = entries.map(m => ({identity:{...m.identity},connectionId:m.connectionId,
       media:{...m.media.get(roomId)},tokenHash:m.tokenHash ?? succession.hash(roomProof(m,roomId)),publicKey:m.publicKey??(m.ghost?undefined:authority.memberPublic(roomProof(m,roomId)))}));
     room.knownMembers ??= new Map();
+    // Durable ownership is not live presence. Preserve the owner's proof for
+    // locally created rooms even before their first explicit entry.
+    if (idleOwner) {
+      const tokenHash = succession.hash(roomProof(ownerSession,roomId));
+      room.knownMembers.set(tokenHash,{identity:{...ownerSession.identity},connectionId:ownerSession.connectionId,
+        media:{},tokenHash,publicKey:authority.memberPublic(roomProof(ownerSession,roomId))});
+    }
     for(const member of present)room.knownMembers.set(member.tokenHash,member);
     const members=[...room.knownMembers.values()].map(m=>present.find(p=>p.tokenHash===m.tokenHash)??{...m,media:{}});
     const ownerTokenHash = room.ownerTokenHash ?? members.find(m => m.identity.id === room.fields.ownerId)?.tokenHash;
     if (!ownerTokenHash) return;
-    if(!room.authority&&signOwner&&entries.some(m=>m.identity.id===room.fields.ownerId&&!m.grant&&!m.ghost))room.authority=signOwner({action:'room',room:room.fields},true);
+    if (!room.authority && signOwner && ownerSession) room.authority = signOwner({action:'room',room:room.fields},true);
+    room.admissions??=new Map();
+    for(const member of members){
+      if(!member.publicKey||!room.authority)continue;
+      const existing=room.admissions.get(member.tokenHash);
+      if(existing){member.admission=existing;continue;}
+      const value={action:'admit',roomId,memberId:member.identity.id,tokenHash:member.tokenHash,memberKey:member.publicKey};
+      // Only the creator can certify an old roster. A successor certifies new
+      // admissions it witnessed, using its own owner-rooted membership.
+      const cert=signOwner?signOwner(value):replica?.signAdmission?.(value);
+      if(cert){room.admissions.set(member.tokenHash,cert);member.admission=cert;}
+    }
     const data = {v:1,roomId,term:room.term ?? 1,coordinatorId,ownerTokenHash,revision,
       room:room.fields,grant,members,candidates:[]};
     if(room.authority)data.authority=room.authority;
@@ -435,11 +462,20 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
         if (directMode) for (const id of session.knownRooms) {
           const room = rooms.get(id);
           if (!room || (!room.members.has(session) && room.fields.ownerId !== session.identity.id)) continue;
+          // An empty room has one recipient. Skip crypto, disk and delivery until
+          // its room state, owner's connection/profile, or invitation changes.
+          const idle = !room.members.size && !session.grant && !room.delegated;
+          const grant = idle ? issueGrant(id,room.fields.code) : undefined;
+          const profile = idle ? JSON.stringify(session.identity) : undefined;
+          const last = room.idleDelivery;
+          if (idle && last?.connectionId === session.connectionId && last.profile === profile &&
+              last.grant === grant && last.fields === room.fields) continue;
           if (!checkpoints.has(id)) checkpoints.set(id, roomCheckpoint(room));
           const data = checkpoints.get(id);
           if (data) {
             onCheckpoint?.(data,roomProof(session,id),Object.fromEntries(roomAssets),Object.fromEntries(avatars),!session.grant);
             send(session.socket, {event:"succession",data,proof:roomProof(session,id)});
+            if (idle) room.idleDelivery = {connectionId:session.connectionId,profile,grant,fields:room.fields};
           }
         }
       }
@@ -474,8 +510,13 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
     markViewers(room, changed);
   }
 
+  function checkCoordinator(room) {
+    requireValue(!canAdmitRoom || canAdmitRoom(room.fields.id), "COORDINATOR_PENDING", "Aguarde a confirmação de quem hospeda esta sala.");
+  }
+
   function join(session, room, changed) {
     if (session.joinedRooms.has(room.fields.id)) { session.activeRoomId = room.fields.id; changed.add(session); return; }
+    checkCoordinator(room);
     requireValue(room.members.size < room.fields.capacity, "ROOM_FULL", "A sala está cheia.");
     if(directMode&&room.knownMembers?.size>=32)requireValue(room.knownMembers.has(succession.hash(roomProof(session,room.fields.id))),'ROOM_FULL','A sala atingiu o limite de participantes autorizados.');
     room.members.add(session);
@@ -630,7 +671,7 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
     collectAvatars();
   }
 
-  function applyRequest(session, op, data, changed) {
+  function applyRequest(session, op, data, changed, invited) {
     if (session.grant && ["invite", "create", "update", "remove"].includes(op)) {
       const room = rooms.get(session.grant.roomId);
       const isOwner = room?.fields.ownerId === session.identity.id;
@@ -671,13 +712,16 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
         persistRoom(session, fields);
         rooms.set(fields.id, room);
         roomsByCode.set(fields.code, room);
-        join(session, room, changed);
+        // Old clients retain their protocol behavior; current clients explicitly
+        // create metadata without presence, focus changes or media membership.
+        if(data.join === false){session.knownRooms.add(fields.id);changed.add(session);}
+        else join(session, room, changed);
         if(directMode)issueGrant(fields.id,fields.code);
         return roomRecord(room);
       }
       case "lookup":
       case "join": {
-        const room = invitedRoom(session, data.code);
+        const room = invited ?? invitedRoom(session, data.code);
         if (!session.knownRooms.has(room.fields.id)) {
           if (op === "join") requireValue(room.members.size < room.fields.capacity, "ROOM_FULL", "A sala está cheia.");
           persistRoom(session, room.fields);
@@ -692,7 +736,7 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
       case "leave": {
         requireValue(data.roomId === undefined || session.joinedRooms.has(data.roomId), "NOT_ALLOWED", "Entre nesta sala primeiro.");
         const roomId = data.roomId ?? session.activeRoomId;
-        delegateIfReady(session,roomId);
+        if(!persistentHost)delegateIfReady(session,roomId);
         leave(session, changed, roomId);
         return null;
       }
@@ -811,7 +855,7 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
     const {state,peerId,assets,avatarAssets} = replica;
     const {ownerId,id,code,createdAt,updatedAt} = state.room;
     const fields = {...roomInput(state.room),ownerId,id,code,createdAt,updatedAt};
-    const room = {fields,members:new Set(),emptySince:null,ownerTokenHash:state.ownerTokenHash,coordinatorId:peerId,term:state.term + 1,authority:state.authority,knownMembers:new Map(state.members.map(m=>[m.tokenHash,m]))};
+    const room = {fields,members:new Set(),emptySince:null,ownerTokenHash:state.ownerTokenHash,coordinatorId:peerId,term:state.term + 1,authority:state.authority,knownMembers:new Map(state.members.map(m=>[m.tokenHash,m])),admissions:new Map(state.members.filter(m=>m.admission).map(m=>[m.tokenHash,m.admission]))};
     rooms.set(id,room);
     roomsByCode.set(code,room);
     grants.set(id,state.grant);
@@ -855,14 +899,25 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
       clearTimeout(deadline);
       if (session?.socket !== socket) return;
       const changed = new Set();
-      for (const id of session.joinedRooms) delegateIfReady(session,id);
+      if(!persistentHost)for (const id of session.joinedRooms) delegateIfReady(session,id);
       detach(session, changed);
       if (changed.size) {
         revision++;
         broadcast(changed);
       }
     });
-    socket.on("message", (raw, isBinary) => {
+    async function reconcileMembership(room) {
+      try { await beforeMembership(room.fields.id); }
+      catch { throw new PilotError("NOT_FOUND", "Esta sala não está mais disponível."); }
+    }
+    function checkMembership(room, grant) {
+      requireValue(!closing && socket.readyState === WebSocket.OPEN && rooms.get(room.fields.id) === room,
+        "NOT_FOUND", "Esta sala não está mais disponível.");
+      requireValue(!grant || validGrant(grant), "UNAUTHORIZED", "Convite encerrado.");
+      checkMoved(room);
+      checkCoordinator(room);
+    }
+    async function receive(raw, isBinary) {
       if ((session && session.socket !== socket) || socket.readyState !== WebSocket.OPEN) return;
       let id = null;
       let op;
@@ -881,6 +936,24 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
         let forward;
         if (op === "hello") {
           requireValue(!session, "INVALID_REQUEST", "Esta conexão já foi autenticada.");
+          const grant = socket.directGrant;
+          if (beforeMembership && grant && succession.token(data.resumeToken) && validGrant(grant) &&
+              validText(data.key, 256) && timingSafeEqual(digest(grant.token), digest(data.key))) {
+            const prior = sessions.get(data.resumeToken);
+            const priorSocket = prior?.socket;
+            const room = rooms.get(grant.roomId);
+            const tokenHash = succession.hash(data.resumeToken);
+            const claim = replica?.claims.get(tokenHash) ?? room?.knownMembers?.get(tokenHash);
+            const restoresGhost = claim && [...(room?.members ?? [])].some(member => member.ghost &&
+              (member.identity.id === claim.identity.id || member.identity.id === prior?.identity.id));
+            const rejoinedRooms = priorSocket ? prior.joinedRooms : prior?.lastRoomIds;
+            if (room && (restoresGhost || (data.rejoin === true && rejoinedRooms?.has(grant.roomId)))) {
+              await reconcileMembership(room);
+              checkMembership(room, grant);
+              requireValue(sessions.get(data.resumeToken) === prior && prior?.socket === priorSocket,
+                "UNAUTHORIZED", "Esta sessão foi retomada em outra conexão.");
+            }
+          }
           session = authenticate(socket, data, changed);
           clearTimeout(deadline);
           revision++;
@@ -888,8 +961,19 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
         } else {
           requireValue(session, "UNAUTHORIZED", "Conecte-se com a chave de acesso do piloto.");
           requireValue(!session.grant || validGrant(session.grant), "UNAUTHORIZED", "Convite encerrado.");
+          let invited;
+          if (beforeMembership && op === "join") {
+            invited = invitedRoom(session, data.code);
+            if (!session.joinedRooms.has(invited.fields.id)) {
+              const grant = session.grant;
+              await reconcileMembership(invited);
+              checkMembership(invited, grant);
+              requireValue(session.socket === socket && sessions.get(session.token) === session && session.grant === grant,
+                "UNAUTHORIZED", "Esta sessão foi retomada em outra conexão.");
+            }
+          }
           if (op === "signal") forward = prepareSignal(session, data);
-          else result = applyRequest(session, op, data, changed);
+          else result = applyRequest(session, op, data, changed, invited);
           if (changed.size) revision++;
         }
         sendAvatars(session);
@@ -905,6 +989,20 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
         if (pilotError.code === "RATE_LIMITED" && id === null) socket.close(1008, "Limite de mensagens");
         if (pilotError.code === "UNAUTHORIZED" && op === "hello") socket.close(1008, "Acesso recusado");
       }
+    }
+    let tail = Promise.resolve(), pendingFrames = 0, pendingBytes = 0;
+    socket.on("message", (raw, isBinary) => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (pendingFrames >= 256 || pendingBytes + raw.length > maxBufferedBytes) {
+        socket.close(1008, "Limite de mensagens");
+        return;
+      }
+      pendingFrames++;
+      pendingBytes += raw.length;
+      tail = tail.then(() => receive(raw, isBinary)).catch(() => socket.terminate()).finally(() => {
+        pendingFrames--;
+        pendingBytes -= raw.length;
+      });
     });
   });
 
@@ -924,7 +1022,7 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
     collectAvatars();
     const changed = new Set();
     for (const room of rooms.values()) {
-      if (!storagePath && !replica?.durable && room.emptySince !== null && now - room.emptySince >= retention) removeRoom(room, changed);
+      if (!persistentHost && !storagePath && !replica?.durable && room.emptySince !== null && now - room.emptySince >= retention) removeRoom(room, changed);
     }
     if (changed.size) {
       revision++;
@@ -957,13 +1055,27 @@ function createPilotServer({ accessKey, iceServers = defaultIceServers, host = "
       return {resumeToken:chosen.proof,roomCount:fields.length};
     },
     hasRoom:id=>rooms.has(id),
-    isServing:id=>{const room=rooms.get(id);return !!room&&!room.delegated&&room.members.size>0;},
+    adoptAdmissions(state){
+      const room=rooms.get(state.roomId);if(!room)return;
+      room.knownMembers??=new Map();room.admissions??=new Map();
+      for(const m of state.members)if(m.admission){
+        if(!room.knownMembers.has(m.tokenHash))room.knownMembers.set(m.tokenHash,m);
+        room.admissions.set(m.tokenHash,m.admission);
+      }
+    },
+    activeMembers:id=>[...(rooms.get(id)?.members??[])].filter(member=>member.socket?.readyState===WebSocket.OPEN).length,
+    isServing:id=>{const room=rooms.get(id);return !!room&&!room.delegated&&(persistentHost||room.members.size>0);},
     adoptRoomState(state,images){const room=rooms.get(state.roomId);if(!room||!room.authority||state.room.updatedAt<=room.fields.updatedAt)return;
       requireValue(authority.valid(state.authority,room.authority.publicKey)&&authority.canonical(state.authority.room)===authority.canonical(state.room),'NOT_ALLOWED','Alteração não autorizada.');
       room.fields=state.room;room.authority=state.authority;for(const [id,data] of Object.entries(images.assets))roomAssets.set(id,data);
       const changed=new Set();markViewers(room,changed);revision++;broadcast(changed);
     },
-    restoreRoomState(state){const room=rooms.get(state.roomId);if(room&&room.fields.ownerId===state.room.ownerId&&room.fields.code===state.room.code){room.fields=state.room;room.authority=state.authority;room.term=state.term+1;room.knownMembers=new Map(state.members.map(m=>[m.tokenHash,m]));grants.set(state.roomId,state.grant);}},
+    restoreRoomState(state,supplied){const room=rooms.get(state.roomId);if(room&&room.fields.ownerId===state.room.ownerId&&room.fields.code===state.room.code){
+      const images=replicaAssets(state,supplied?.assets,supplied?.avatars);
+      for(const [id,data]of Object.entries(images.assets))roomAssets.set(id,data);
+      for(const [id,data]of Object.entries(images.avatars))avatars.set(id,data);
+      room.fields=state.room;room.authority=state.authority;room.term=state.term+1;room.knownMembers=new Map(state.members.map(m=>[m.tokenHash,m]));grants.set(state.roomId,state.grant);
+    }},
     forgetRoom(id){const room=rooms.get(id);if(!room)return;persistRoom({token:'',knownRooms:[]},room.fields,true);const changed=new Set();removeRoom(room,changed);revision++;broadcast(changed);},
     replicaAssets,
     validGrant,

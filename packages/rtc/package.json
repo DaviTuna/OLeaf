@@ -1,6 +1,6 @@
 {
   "name": "@risk/rtc",
-  "version": "0.5.1",
+  "version": "1.0.3",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

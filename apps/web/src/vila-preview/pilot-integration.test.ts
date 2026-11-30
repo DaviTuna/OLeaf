@@ -38,6 +38,8 @@ async function controlFlow(config: PilotConfig) {
       capacity: 2,
     });
     created = room.id;
+    expect(aliceRooms.getSnapshot().joinedRoomIds).toEqual([]);
+    await aliceRooms.join(room.code);
     await bobRooms.join(room.code);
     await vi.waitFor(
       () => expect(aliceRooms.getSnapshot().rooms[0]?.people).toHaveLength(2),
@@ -160,6 +162,7 @@ describe("two authenticated app clients without a graphical browser", () => {
         description: "",
         kind: "screen",
       });
+      await aliceRooms.join(first.code);
       await bobRooms.join(first.code);
       await alice.request("sharing", {
         roomId: first.id,
@@ -172,6 +175,7 @@ describe("two authenticated app clients without a graphical browser", () => {
         description: "",
         kind: "screen",
       });
+      await aliceRooms.join(second.code);
       await bobRooms.join(second.code);
       await alice.request("sharing", {
         roomId: second.id,

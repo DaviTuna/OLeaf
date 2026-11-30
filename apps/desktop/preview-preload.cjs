@@ -22,11 +22,15 @@ if (bridgePage) {
   contextBridge.exposeInMainWorld("oleafDirect",Object.freeze({
     makeInvite:(grant)=>ipcRenderer.invoke("oleaf:direct:invite",grant),
     listSavedRooms:()=>ipcRenderer.invoke('oleaf:direct:saved'),
+    readImageSource:(crop)=>ipcRenderer.invoke('oleaf:direct:image-source-read',crop),
+    saveImageSource:(payload)=>ipcRenderer.invoke('oleaf:direct:image-source-write',payload),
     internetInfo:()=>ipcRenderer.invoke('oleaf:direct:internet-info'),
     connectInternet:(payload)=>ipcRenderer.invoke('oleaf:direct:internet-connect',payload),
     resumeLocalRoom:(id)=>ipcRenderer.invoke('oleaf:direct:resume-local',id),
+    resumeExistingRoom:(id)=>ipcRenderer.invoke('oleaf:direct:resume-existing',id),
     migrateLegacy:(proofs)=>ipcRenderer.invoke('oleaf:direct:migrate',proofs),
     authorizeRoomMutation:(payload)=>ipcRenderer.invoke('oleaf:direct:authorize',payload),
+    updateSavedRoom:(payload)=>ipcRenderer.invoke('oleaf:direct:update-saved',payload),
     resumeSavedRoom:(id)=>ipcRenderer.invoke('oleaf:direct:resume',id),
     connectInvite:(text)=>ipcRenderer.invoke("oleaf:direct:connect",text),
     disconnectInvite:(key)=>ipcRenderer.invoke("oleaf:direct:disconnect",key),
@@ -38,6 +42,13 @@ if (bridgePage) {
     "vilaWindow",
     Object.freeze({
       platform: process.platform,
+      copyInvitation: (text) => ipcRenderer.invoke('oleaf:invitation:copy', text),
+      onVisibilityChanged: (listener) => {
+        const handler = (_event, visible) => listener(visible === true);
+        ipcRenderer.on('oleaf:window:visibility', handler);
+        return () => ipcRenderer.removeListener('oleaf:window:visibility', handler);
+      },
+      openCreatorInstagram: () => ipcRenderer.invoke('oleaf:creator:instagram'),
       appearance: (theme) =>
         ipcRenderer.invoke("vila:window:appearance", { theme }),
       authorizeMini: () => ipcRenderer.invoke("vila:window:mini:authorize"),

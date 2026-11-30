@@ -88,8 +88,8 @@ describe("room thumbnail controls", () => {
       roomBusy: false, onLeave() {}, onRooms() {}, onShare() {}, onInvite() {}, onEdit() {}, ...callbacks };
     return { props, callbacks, local, remote, draw: () => render(() => <CallView {...props} />) };
   }
-  const thumbnails = (tree: Element[]) => tree.filter(node => node.props.className === "o-stream-preview");
-  const main = (tree: Element[]) => tree.find(node => String(node.props.className).startsWith("o-video-tile"))!;
+  const thumbnails = (tree: Element[]) => tree.filter(node => node.props['data-thumbnail']===true&&!node.props.hidden);
+  const main = (tree: Element[]) => tree.find(node => String(node.props.className).startsWith("o-video-tile")&&String(node.props.className).includes('chosen'))!;
 
   it("hides a remote thumbnail from its context menu without changing the main video or capture/subscription/mini player", () => {
     const f = fixture();

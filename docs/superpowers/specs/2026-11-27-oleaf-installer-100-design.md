@@ -1,0 +1,3 @@
+# Instalador OLeaf 1.0
+
+Desenho aprovado pelo usuário: três telas da prévia (boas-vindas, progresso e conclusão), floresta e verde menta, abertura breve em preto e branco com quatro símbolos convergindo para a logo, transições e hover suaves. Totalmente offline, fonte AGPL correspondente em ZIP separado. Aplicação Electron preservada, Windows x64, instalação por usuário, sem elevar privilégios ou desligar programas. Atualização transacional e desinstalação preservando perfil/salas e arquivos não pertencentes ao pacote. Compactar com LZMA2, manter pt-BR/en-US e todos os componentes de vídeo/áudio/GPU. Entregar apenas após testes em pastas e perfis isolados. A publicação e teste em duas redes reais continuam separados.

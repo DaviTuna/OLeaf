@@ -1,0 +1,184 @@
+/* The page has one continuous wallpaper. Only the selected image is requested. */
+:root[data-environment="forest"] {
+  --environment-tint: #7ed491;
+  --environment-image: url("/oleaf/forest-home.jpg");
+  --environment-thumb: url("/oleaf/environments/forest-thumb.webp");
+}
+:root[data-environment="sea"] {
+  --environment-tint: #6caeff;
+  --environment-image: url("/oleaf/environments/sea.webp");
+  --environment-thumb: url("/oleaf/environments/sea-thumb.webp");
+}
+:root[data-environment="reef"] {
+  --environment-tint: #4bcac2;
+  --environment-image: url("/oleaf/environments/reef.webp");
+  --environment-thumb: url("/oleaf/environments/reef-thumb.webp");
+}
+:root[data-environment="desert"] {
+  --environment-tint: #f0a263;
+  --environment-image: url("/oleaf/environments/desert.webp");
+  --environment-thumb: url("/oleaf/environments/desert-thumb.webp");
+}
+:root[data-environment="volcano"] {
+  --environment-tint: #f66e5c;
+  --environment-image: url("/oleaf/environments/volcano.webp");
+  --environment-thumb: url("/oleaf/environments/volcano-thumb.webp");
+}
+:root[data-environment="enchanted"] {
+  --environment-tint: #bb91ef;
+  --environment-image: url("/oleaf/environments/enchanted.webp");
+  --environment-thumb: url("/oleaf/environments/enchanted-thumb.webp");
+}
+:root[data-environment="candy"] {
+  --environment-tint: #f594c6;
+  --environment-image: url("/oleaf/environments/candy.webp");
+  --environment-thumb: url("/oleaf/environments/candy-thumb.webp");
+}
+:root[data-environment="space"] {
+  --environment-tint: #a6b5d2;
+  --environment-image: url("/oleaf/environments/space.webp");
+  --environment-thumb: url("/oleaf/environments/space-thumb.webp");
+}
+:root[data-theme="secret"] {
+  --environment-tint: #d8ac53;
+  --environment-image: url("/oleaf/environments/grove.webp");
+}
+:root:is([data-theme="dark"],[data-theme="secret"]) {
+  --bg: color-mix(in srgb, var(--environment-tint) 5%, #030405);
+  --surface: color-mix(in srgb, var(--environment-tint) 9%, #050607);
+  --surface-2: color-mix(in srgb, var(--environment-tint) 13%, #08090a);
+  --surface-3: color-mix(in srgb, var(--environment-tint) 17%, #0c0c0e);
+  --panel: var(--surface);
+  --card: var(--surface-2);
+  --card-hover: var(--surface-3);
+  --border: color-mix(in srgb, var(--environment-tint) 24%, #101013);
+  --border-strong: color-mix(in srgb, var(--environment-tint) 40%, #19191c);
+  --text-2: color-mix(in srgb, var(--environment-tint) 14%, #cbccd1);
+  --muted: color-mix(in srgb, var(--environment-tint) 20%, #a2a2a9);
+}
+:root[data-theme="ultra"] {
+  --surface:#050505; --surface-2:#0c0c0d; --surface-3:#161618; --card:#0b0b0c;
+  --border:#252528; --border-strong:#39393f; --muted:#a0a0a8;
+}
+:root[data-theme="secret"][data-secret-variant="flat"] {
+  --bg:#000; --surface:#050505; --surface-2:#090909; --surface-3:#161512;
+  --card:#050505; --panel:#000; --card-hover:#10100f;
+}
+:root:is([data-theme="ultra"],[data-theme="light"],[data-theme="secret"][data-secret-variant="flat"]) {
+  --environment-image:none;
+}
+:root[data-theme] .v-app {background:var(--bg);}
+:root[data-theme] .v-app::before {
+  background:linear-gradient(90deg,#0305089e,#03050863 54%,#03050873),var(--environment-image) center/cover no-repeat;
+}
+:root[data-scene-transition="a"] .v-app::before {animation:environment-enter-a 440ms var(--ease);}
+:root[data-scene-transition="b"] .v-app::before {animation:environment-enter-b 440ms var(--ease);}
+/* Alternating names restart the short fade without a forced layout or per-frame JS. */
+@keyframes environment-enter-a {from {opacity:.2;} to {opacity:1;}}
+@keyframes environment-enter-b {from {opacity:.2;} to {opacity:1;}}
+:root.no-anim .v-app::before {animation:none;}
+@media (prefers-reduced-motion:reduce) {:root[data-theme] .v-app::before {animation:none;}}
+:root:is([data-theme="ultra"],[data-theme="light"],[data-theme="secret"][data-secret-variant="flat"]) .v-app::before {content:none;}
+:root[data-theme] .v-sidebar {background:transparent;}
+:root[data-theme] .v-search {background:color-mix(in srgb,var(--surface) 84%,transparent);}
+:root[data-theme] :is(.v-page-header,.v-room-toolbar) {border-color:var(--border);}
+:root[data-theme] .of-card {
+  background:linear-gradient(145deg,color-mix(in srgb,var(--surface-3) 88%,transparent),color-mix(in srgb,var(--surface) 94%,transparent));
+  border-color:var(--border-strong);
+}
+:root[data-theme] .of-card:is(.is-joined,.drop-target,:hover,:focus-within) {border-color:var(--gold-line);}
+:root[data-theme] .of-card:is(:hover,:focus-within) {border-color:var(--gold);}
+:root[data-theme] .of-card::after {box-shadow:var(--card-lift-shadow),0 0 20px var(--gold-soft);}
+:root[data-theme] .of-card-head {background:linear-gradient(135deg,var(--room-soft,var(--gold-soft)),var(--surface));}
+.of-card-head::after {background:var(--gold);}
+.of-card .of-description {color:var(--text-2);}
+:root[data-theme] .of-settings {
+  --panel-fill:linear-gradient(145deg,color-mix(in srgb,var(--surface-3) 92%,transparent),color-mix(in srgb,var(--surface) 97%,transparent));
+  --panel-line:var(--border-strong);
+}
+:root[data-theme="secret"][data-secret-variant="flat"] .of-settings {--panel-fill:#050505;}
+:root[data-theme="secret"][data-secret-variant="flat"] .of-card {background:#050505;}
+:root[data-theme] .of-settings .o-about-logo {color:var(--gold);}
+.of-settings .o-color-card .v-color-row {flex-wrap:wrap;}
+.of-settings .v-swatch[style*="#000000"] {border:1px solid #737982;color:#fff;}
+.theme-choices .theme-sample.dark {
+  background:linear-gradient(#0001,#0004),var(--environment-thumb) center/cover;
+}
+.theme-choices .theme-sample.ultra {background:#030303;color:#c9c9ce;}
+.theme-choices .theme-sample.secret {background:#000;color:#e5c16c;}
+.theme-choices .theme-sample.secret[data-secret="grove"] {
+  background:linear-gradient(#0002,#0003),url("/oleaf/environments/grove-thumb.webp") center/cover;
+}
+.theme-sample.secret[data-secret="locked"] {display:grid;place-items:center;grid-template-columns:1fr;}
+.theme-sample.secret[data-secret="locked"] svg {
+  position:static;padding:0;color:#a0a0a6;background:none;border-radius:0;animation:none;
+}
+.theme-choices button:disabled {cursor:default;}
+.theme-choices button:disabled .theme-sample {transform:none;box-shadow:none;border-color:#54545a;}
+.creator-attribution {border:0;border-radius:4px;padding:4px 2px;background:none;color:inherit;cursor:pointer;font:inherit;}
+.creator-attribution:hover {text-decoration:underline;text-underline-offset:3px;}
+.secret-unlock-dialog {
+  isolation:isolate;width:min(600px,calc(100vw - 32px));max-height:calc(100dvh - 36px);overflow:auto;
+  padding:clamp(22px,3.5vh,36px) clamp(22px,3vw,36px) 27px;border:1px solid #efc76a;border-radius:28px;
+  background:radial-gradient(ellipse at 50% 0,#73531a2e,transparent 48%),#090907;color:#f3d487;text-align:center;box-shadow:0 20px 80px #000b,0 0 45px #d1a04633,inset 0 1px 0 #f7e1a045;
+}
+.secret-unlock-dialog[open] {animation:secret-unveil 620ms cubic-bezier(.16,1,.3,1);}
+.secret-unlock-dialog::backdrop {background:#03030245;animation:secret-backdrop 400ms ease;}
+.secret-unlock-dialog h2 {font-size:clamp(25px,4vh,39px);line-height:1.12;letter-spacing:-.6px;margin:16px 0 24px;}
+.secret-unlock-dialog h2>span{display:block;color:#f6f0df;font-size:.65em;font-weight:650;letter-spacing:.1px;margin-bottom:6px;}
+.secret-unlock-dialog h2>strong{display:block;text-shadow:0 0 22px #e8b64f42;}
+.secret-unlock-dialog img {display:block;width:100%;height:auto;max-height:35dvh;object-fit:contain;border:1px solid #ecc05e;border-radius:19px;box-shadow:0 0 22px #dba34426;}
+.secret-unlock-dialog p {margin:20px 0;color:#f3ead4;font-size:15px;}
+.secret-unlock-dialog button {min-width:180px;min-height:47px;font-size:15px;font-weight:650;background:linear-gradient(130deg,#edc879,#f6d998);color:#211b0d;border:1px solid #f5d68a;box-shadow:inset 0 1px 0 #fff8,0 4px 22px #dba3442b;}
+.secret-unlock-dialog button:hover{box-shadow:inset 0 1px 0 #fff8,0 0 24px #dba34469;}
+.unlock-emblem{position:relative;display:grid;place-items:center;width:85px;height:76px;margin:0 auto;color:#ffd76c;filter:drop-shadow(0 0 15px #e8ab3e77);}
+.unlock-emblem>span{position:absolute;inset:0;border:1px solid #edc76b59;border-radius:50%;animation:unlock-ring 950ms var(--ease) both;}
+.unlock-emblem>span:nth-child(2){animation-delay:100ms;}
+.secret-unlock-dialog>.credit-leaves{z-index:-1;display:block;}
+.secret-unlock-dialog .botanical-corner{width:145px;opacity:.85;}.secret-unlock-dialog .corner-nw,.secret-unlock-dialog .corner-ne{top:-12px;}.secret-unlock-dialog .botanical-float{opacity:.75;width:36px;}.secret-unlock-dialog .botanical-light{opacity:.45;}
+.secret-unlock-dialog[open]>:is(.unlock-emblem,h2,img,p,button){animation:secret-part-enter 520ms cubic-bezier(.16,1,.3,1) both;}
+.secret-unlock-dialog[open]>h2{animation-delay:90ms}.secret-unlock-dialog[open]>img{animation-delay:160ms}.secret-unlock-dialog[open]>p{animation-delay:220ms}.secret-unlock-dialog[open]>button{animation-delay:270ms}
+@keyframes secret-unveil{from{opacity:0;transform:translateY(24px) scale(.92)}to{opacity:1;transform:none}}
+@keyframes secret-part-enter{from{opacity:0;transform:translateY(16px)}to{opacity:1;transform:none}}
+@keyframes unlock-ring{from{opacity:.9;transform:scale(.55)}to{opacity:0;transform:scale(2.6)}}
+@keyframes secret-backdrop{from{background:#03030200}to{background:#03030245}}
+.secret-unlock-dialog[data-motion=false],.secret-unlock-dialog[data-motion=false] *,.secret-unlock-dialog[data-motion=false]::backdrop{animation:none!important;}
+@media(max-height:650px){.secret-unlock-dialog{padding:18px 22px}.unlock-emblem{height:50px}.unlock-emblem svg{width:38px;height:38px}.secret-unlock-dialog h2{margin:9px 0 14px;font-size:25px}.secret-unlock-dialog p{margin:13px 0;font-size:13px}.secret-unlock-dialog button{min-height:40px}}
+
+/* Keep the original botanical Credits artwork in the original forest. */
+:root:not([data-theme="dark"][data-environment="forest"]) {
+  --credit-edge:var(--gold-line);
+  --credit-fill:color-mix(in srgb,var(--surface) 95%,transparent);
+}
+:root:not([data-theme="dark"][data-environment="forest"]) .creator-modal {
+  background:var(--surface);
+  border-color:var(--border-strong);color:var(--text);
+  box-shadow:0 24px 80px #0007,0 0 22px var(--gold-soft);
+}
+:root:is([data-theme="dark"]:not([data-environment="forest"]),[data-theme="secret"][data-secret-variant="grove"]) .creator-modal {
+  background:linear-gradient(#030406b8,#030406c9),var(--environment-image) center/cover;
+}
+:root:not([data-theme="dark"][data-environment="forest"]) :is(.credits-launch,.creator-action,.creator-social) {
+  background:var(--credit-fill);color:var(--text);border-color:var(--credit-edge);box-shadow:none;
+}
+:root:not([data-theme="dark"][data-environment="forest"]) .credits-launch {
+  background:var(--gold);color:var(--on-gold);
+}
+:root:not([data-theme="dark"][data-environment="forest"]) .creator-action:is(:hover,:focus-visible) {background:var(--surface-3);color:var(--gold);}
+:root:not([data-theme="dark"][data-environment="forest"]) :is(.creator-modal header h2,.creator-modal header .v-icon-button,.creator-content h3,.creator-social strong) {color:var(--text);}
+:root:not([data-theme="dark"][data-environment="forest"]) :is(.creator-content footer,.creator-content .creator-handle) {color:var(--gold);}
+:root:not([data-theme="dark"][data-environment="forest"]) .creator-social small {color:var(--text-2);}
+:root:not([data-theme="dark"][data-environment="forest"]) .creator-photo {border-color:var(--gold);box-shadow:0 0 16px var(--gold-soft);}
+:root:not([data-theme="dark"][data-environment="forest"]) :is(.creator-modal header h2::before,.creator-modal header h2::after,.creator-content footer::before) {
+  background:linear-gradient(90deg,transparent,var(--gold-line),transparent);
+}
+:root:not([data-theme="dark"][data-environment="forest"]) .credits-entry::after {background:radial-gradient(ellipse,var(--gold-soft),transparent 68%);}
+:root:not([data-theme="dark"][data-environment="forest"]) .botanical-sprite::before {
+  mask:url("./assets/credits-botanical-v1.webp") var(--sprite-position,0 0)/200% 200%;
+  background:var(--gold);opacity:.55;
+}
+:root:not([data-theme="dark"][data-environment="forest"]) :is(.botanical-ribbon,.botanical-glint,.botanical-halo) {stroke:var(--gold);}
+:root[data-theme="secret"][data-secret-variant] .botanical-sprite::before{mask:none;background:url("./assets/credits-botanical-v1.webp") var(--sprite-position,0 0)/200% 200% no-repeat;filter:sepia(1) saturate(2.1) brightness(1.17);opacity:1;}
+:root:not([data-theme="dark"][data-environment="forest"]) .botanical-border-light {background:var(--gold);box-shadow:0 0 8px var(--gold-soft);}
+:root:is([data-theme="ultra"],[data-theme="light"],[data-theme="secret"][data-secret-variant="flat"]) .credit-leaves {display:none;}
+:root[data-theme="secret"][data-secret-variant="flat"] .secret-unlock-dialog>.credit-leaves{display:block;}

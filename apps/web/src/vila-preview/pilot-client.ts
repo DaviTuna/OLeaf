@@ -313,10 +313,10 @@ export class PilotClient {
       else if (this.state.status === "connected" && !this.pendingRoomAssets.has(id) && !this.failedRoomAssets.has(id)) {
         this.pendingRoomAssets.add(id);
         void this.request("roomAsset", {roomId:room.id, assetId:id}).then(data => {
-          if (typeof data !== "string" || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > 77000) throw new Error("Invalid room image");
+          if (typeof data !== "string" || !/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(data) || data.length > (key==="banner"?524328:44000)) throw new Error("Invalid room image");
           this.roomAssetCache.set(id,data);
           this.failedRoomAssets.delete(id);
-          if (this.roomAssetCache.size > 96) this.roomAssetCache.delete(this.roomAssetCache.keys().next().value!);
+          while (this.roomAssetCache.size > 96 || [...this.roomAssetCache.values()].reduce((sum,value)=>sum+value.length,0)>12*1024*1024) this.roomAssetCache.delete(this.roomAssetCache.keys().next().value!);
           this.publish({rooms:this.state.rooms.map(current => {
             if(!current.visual) return current;
             const next = {...current.visual};

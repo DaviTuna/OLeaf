@@ -411,7 +411,7 @@ describe("ciclo de conexão do ChatController", () => {
     const currentIdentity = await identity("Atual");
     const oldIdentity = await identity("Antigo");
     const current = new ChatController(() => new InMemorySignalingProvider(hub));
-    const old = new ChatController(() => new InMemorySignalingProvider(hub, "1.0.0"));
+    const old = new ChatController(() => new InMemorySignalingProvider(hub, "99.0.0"));
     const statuses: ChatConnectionStatus[] = [];
     current.onStatus((status) => statuses.push(status));
 
